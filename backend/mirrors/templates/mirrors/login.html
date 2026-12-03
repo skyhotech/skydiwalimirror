@@ -1,48 +1,310 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SKY Mirror Admin</title>
+  <title>SKY Mirror Admin · Sign In</title>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem("sky-admin-theme");
+        if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+      } catch (_) {}
+    })();
+  </script>
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #17120d; color: #fff9f0; font-family: system-ui, sans-serif; }
-    form { width: min(360px, calc(100vw - 32px)); background: #241b13; border: 1px solid #3d2f20; border-radius: 16px; padding: 28px; }
-    h1 { margin: 0 0 4px; font-size: 22px; color: #e8bd62; }
-    p { margin: 0 0 20px; color: #b8a58c; font-size: 14px; }
-    label { display: block; font-size: 13px; margin: 12px 0 6px; color: #d9c7ad; }
-    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid #4a3a28; background: #17120d; color: inherit; font-size: 15px; }
-    button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 10px; background: #d6a447; color: #17120d; font-weight: 700; font-size: 15px; cursor: pointer; }
+    :root {
+      --bg: #0b0d13;
+      --bg-accent-1: rgba(214, 164, 71, 0.16);
+      --bg-accent-2: rgba(210, 40, 86, 0.13);
+      --card: rgba(20, 23, 33, 0.88);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --ink: #f8f5ef;
+      --muted: #9ca3b5;
+      --input-bg: #0f121b;
+      --input-border: #2a3042;
+      --gold: #e8bd62;
+      --gold-strong: #d6a447;
+      --gold-ink: #14110b;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+      --danger-border: rgba(239, 68, 68, 0.38);
+      --danger-ink: #fca5a5;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --warn-ink: #fcd34d;
+      --shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+    }
+    html[data-theme="light"] {
+      --bg: #f5f3ee;
+      --bg-accent-1: rgba(214, 164, 71, 0.22);
+      --bg-accent-2: rgba(18, 43, 145, 0.09);
+      --card: rgba(255, 255, 255, 0.95);
+      --card-border: rgba(28, 25, 23, 0.1);
+      --ink: #171412;
+      --muted: #655e55;
+      --input-bg: #faf9f6;
+      --input-border: #d8d1c5;
+      --gold: #b07d1a;
+      --gold-strong: #d6a447;
+      --gold-ink: #17120d;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --danger-ink: #b91c1c;
+      --warn-bg: #fffbeb;
+      --warn-ink: #b45309;
+      --shadow: 0 22px 50px rgba(28, 22, 14, 0.1);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      background:
+        radial-gradient(650px circle at 15% 15%, var(--bg-accent-1), transparent 65%),
+        radial-gradient(600px circle at 85% 85%, var(--bg-accent-2), transparent 65%),
+        var(--bg);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .theme-btn {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+    }
+    .login-shell {
+      width: min(420px, 100%);
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 22px;
+      padding: 32px 28px 26px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .brand img {
+      width: 48px;
+      height: 48px;
+      border-radius: 13px;
+      background: #fff;
+      padding: 3px;
+      object-fit: contain;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .brand-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 2px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .error {
+      margin: 0 0 16px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-ink);
+      font-size: 13.5px;
+      line-height: 1.45;
+      font-weight: 500;
+    }
+    .field { margin-bottom: 16px; }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 0 7px;
+      color: var(--ink);
+    }
+    input {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      color: var(--ink);
+      font-size: 15px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus {
+      outline: none;
+      border-color: var(--gold-strong);
+      box-shadow: 0 0 0 3px rgba(214, 164, 71, 0.22);
+    }
     .password { position: relative; }
-    .password input { padding-right: 64px; }
-    .password button { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); margin: 0; width: auto; padding: 5px 8px; background: none; color: #e8bd62; font-size: 13px; font-weight: 600; }
-    .error { color: #ff8a8a; font-size: 14px; }
+    .password input { padding-right: 72px; }
+    .password button {
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      transform: translateY(-50%);
+      margin: 0;
+      width: auto;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 0;
+      background: rgba(214, 164, 71, 0.14);
+      color: var(--gold);
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .password button:hover { background: rgba(214, 164, 71, 0.24); }
+    .caps-warn {
+      margin-top: 7px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .submit-btn {
+      margin-top: 8px;
+      width: 100%;
+      padding: 12px 16px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #ecc56d, #d6a447);
+      color: var(--gold-ink);
+      font-weight: 750;
+      font-size: 15px;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(214, 164, 71, 0.28);
+      transition: transform 0.12s, filter 0.15s;
+    }
+    .submit-btn:hover { filter: brightness(1.04); }
+    .submit-btn:active { transform: translateY(1px); }
+    .submit-btn[disabled] { opacity: 0.7; cursor: wait; }
+    .login-foot {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--card-border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .login-foot a {
+      color: var(--gold);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .login-foot a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
-  <form method="post">
-    {% csrf_token %}
-    <h1>SKY Mirror Admin</h1>
-    <p>Sign in with a staff account.</p>
-    {% if form.non_field_errors %}<div class="error" role="alert">{{ form.non_field_errors.0 }}</div>{% elif form.errors %}<div class="error" role="alert">Wrong username or password, or the account isn't staff.</div>{% endif %}
-    <label for="id_username">Username</label>
-    <input id="id_username" name="username" autocomplete="username" required autofocus>
-    <label for="id_password">Password</label>
-    <div class="password">
-      <input id="id_password" name="password" type="password" autocomplete="current-password" required>
-      <button type="button" id="toggle-password" aria-controls="id_password" aria-pressed="false" aria-label="Show password">Show</button>
+  <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">☀️ Light</button>
+  <main class="login-shell">
+    <div class="brand">
+      <img src="/static/mirrors/sky-logo.webp" alt="SKY Mobile & Electronics">
+      <div>
+        <span class="brand-tag">Command Center</span>
+        <h1>SKY Mirror Admin</h1>
+      </div>
     </div>
-    <input type="hidden" name="next" value="{{ next|default:'/sky/mirror/admin/' }}">
-    <button type="submit">Sign in</button>
-  </form>
+    <p class="subtitle">Sign in with your staff account to manage stores, mirrors, prizes, verifications, and analytics.</p>
+    <form method="post" id="login-form">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="error" role="alert">{{ form.non_field_errors.0 }}</div>
+      {% elif form.errors %}
+        <div class="error" role="alert">Wrong username or password, or the account isn't staff.</div>
+      {% endif %}
+      <div class="field">
+        <label for="id_username">Username</label>
+        <input id="id_username" name="username" autocomplete="username" required autofocus>
+      </div>
+      <div class="field">
+        <label for="id_password">Password</label>
+        <div class="password">
+          <input id="id_password" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" id="toggle-password" aria-controls="id_password" aria-pressed="false" aria-label="Show password">Show</button>
+        </div>
+        <div class="caps-warn" id="caps-warn" hidden>⇪ Caps Lock is on</div>
+      </div>
+      <input type="hidden" name="next" value="{{ next|default:'/sky/mirror/admin/' }}">
+      <button type="submit" class="submit-btn" id="submit-btn">Sign in</button>
+    </form>
+    <div class="login-foot">
+      <span>🔒 Brute-force lockout active</span>
+      <a href="/">Open Studio ↗</a>
+    </div>
+  </main>
   <script>
     const password = document.getElementById("id_password");
     const toggle = document.getElementById("toggle-password");
+    const capsWarn = document.getElementById("caps-warn");
+    const themeBtn = document.getElementById("theme-toggle");
+
+    function syncThemeBtn() {
+      const dark = document.documentElement.dataset.theme !== "light";
+      themeBtn.textContent = dark ? "☀️ Light" : "🌙 Dark";
+    }
+    syncThemeBtn();
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("sky-admin-theme", next); } catch (_) {}
+      syncThemeBtn();
+    });
+
     toggle.addEventListener("click", () => {
       const show = password.type === "password";
       password.type = show ? "text" : "password";
       toggle.textContent = show ? "Hide" : "Show";
       toggle.setAttribute("aria-pressed", String(show));
       toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+
+    const checkCaps = (e) => {
+      if (typeof e.getModifierState === "function") {
+        capsWarn.hidden = !e.getModifierState("CapsLock");
+      }
+    };
+    password.addEventListener("keyup", checkCaps);
+    password.addEventListener("keydown", checkCaps);
+    password.addEventListener("blur", () => { capsWarn.hidden = true; });
+
+    document.getElementById("login-form").addEventListener("submit", () => {
+      const btn = document.getElementById("submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Signing in…";
     });
   </script>
 </body>

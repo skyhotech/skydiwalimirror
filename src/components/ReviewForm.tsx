@@ -6,9 +6,13 @@ const LABELS = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
 // Between the prize and the mirror selfie: how was the visit?
 export function ReviewForm({
   token,
+  customerName,
+  rewardLabel,
   onDone,
 }: {
   token: string;
+  customerName?: string;
+  rewardLabel?: string;
   onDone: () => void;
 }) {
   const [rating, setRating] = useState(0);
@@ -35,7 +39,12 @@ export function ReviewForm({
       initial={{ opacity: 0, scale: 0.92, y: 30 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
     >
-      <h1 className="phone-title">How was your visit?</h1>
+      {rewardLabel && (
+        <div className="journey-gift-pill">🎁 Won: {rewardLabel}</div>
+      )}
+      <h1 className="phone-title">
+        {customerName ? `How was your visit, ${customerName.split(" ")[0]}?` : "How was your visit?"}
+      </h1>
       <p>Rate SKY, then take your Karthigai Deepam mirror selfie.</p>
       <div className="review-stars" role="radiogroup" aria-label="Star rating">
         {[1, 2, 3, 4, 5].map((n) => (

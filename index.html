@@ -6,11 +6,6 @@
       if (location.hostname === "skydiwalimirror.vercel.app")
         location.replace("https://dreamdiwali-skymobile-in.vercel.app" + location.pathname + location.search + location.hash);
     </script>
-    <script>
-      // The studio moved: send visitors of the old address to the new one.
-      if (location.hostname === "skydiwalimirror.vercel.app")
-        location.replace("https://dreamdiwali-skymobile-in.vercel.app" + location.pathname + location.search + location.hash);
-    </script>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
@@ -19,16 +14,27 @@
     <meta name="theme-color" content="#101B44" />
     <meta
       name="description"
-      content="Your smile. Your purchase. Your Diwali moment. Create a private, personalized SKY Diwali poster on your device."
+      content="Celebrate Karthigai Deepam with SKY Mobile & Electronics — spin the wheel for your gift and create your festive selfie poster."
     />
+    <link rel="dns-prefetch" href="https://109.122.56.123" />
+    <link rel="preconnect" href="https://109.122.56.123" crossorigin />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <title>SKY — Diwali Selfie Studio</title>
+    <title>SKY — Karthigai Deepam Selfie & Spin Studio</title>
+    <style>
+      body{margin:0;background:#fbfaf6}
+      .loading{display:flex;align-items:center;justify-content:center;min-height:100dvh;
+        font:600 1.1rem/1.4 Arial,Helvetica,sans-serif;color:#101b44;opacity:.85}
+      .loading::after{content:'';width:1.2em;height:1.2em;margin-left:.6em;
+        border:2.5px solid #d6a447;border-top-color:transparent;border-radius:50%;
+        animation:spin .6s linear infinite}
+      @keyframes spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="loading">Loading</div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

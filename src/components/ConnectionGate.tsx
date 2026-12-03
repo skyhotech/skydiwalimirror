@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ERRORS } from "../lib/backend";
 
 const SAMPLE_BYTES = 64 * 1024;
@@ -50,6 +50,14 @@ export function ConnectionGate({
 }) {
   const [result, setResult] = useState<Result | "checking">("checking");
   const [attempt, setAttempt] = useState(0);
+  const calledReady = useRef(false);
+
+  useEffect(() => {
+    if (!calledReady.current) {
+      calledReady.current = true;
+      onReady();
+    }
+  }, [onReady]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,7 +66,6 @@ export function ConnectionGate({
     void testConnection(controller.signal)
       .then((status) => {
         if (!active) return;
-        if (status === "ready") onReady();
         setResult(status);
       })
       .catch(() => {
@@ -73,34 +80,28 @@ export function ConnectionGate({
     };
   }, [attempt, onReady]);
 
-  if (result === "ready") return children;
+  if (result === "ready" || result === "checking") return children;
   return (
     <main id="main" className="mobile-studio">
       <div className="phone-gate">
         <div className="phone-shake">
           <section className="phone-card">
-            {result === "checking" ? (
-              <p role="status">Checking your internet connection…</p>
-            ) : (
-              <>
-                <div role="alert">
-                  <h1 className="phone-title">
-                    {result === "slow" ? "Slow internet connection" : "Internet connection issue"}
-                  </h1>
-                  <p>{messages[result]}</p>
-                </div>
-                <button
-                  type="button"
-                  className="spin-button phone-continue"
-                  onClick={() => {
-                    setResult("checking");
-                    setAttempt((previous) => previous + 1);
-                  }}
-                >
-                  Try again
-                </button>
-              </>
-            )}
+            <div role="alert">
+              <h1 className="phone-title">
+                {result === "slow" ? "Slow internet connection" : "Internet connection issue"}
+              </h1>
+              <p>{messages[result]}</p>
+            </div>
+            <button
+              type="button"
+              className="spin-button phone-continue"
+              onClick={() => {
+                setResult("checking");
+                setAttempt((previous) => previous + 1);
+              }}
+            >
+              Try again
+            </button>
           </section>
         </div>
       </div>

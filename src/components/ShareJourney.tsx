@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { Copy, Download, RotateCcw } from "lucide-react";
 import { download } from "../lib/images";
+import { IphoneBanner } from "./IphoneBanner";
 import {
-  recordShareEvent, saveInstagramProfile, submitShareProof, type ShareProof,
+  openCustomerLink,
+  recordShareEvent,
+  saveInstagramProfile,
+  submitShareProof,
+  type ProofProgress,
+  type ShareProof,
 } from "../lib/customerJourney";
 
 const filename = "SKY-Karthigai-Deepam.jpg";
@@ -19,13 +26,35 @@ type ShareAttempt = {
 };
 
 export function ShareJourney({
-  token, poster, handle, profileSaved = false,
-}: { token: string; poster: Blob; handle: string; profileSaved?: boolean }) {
+  token,
+  poster,
+  handle,
+  profileSaved = false,
+  customerName,
+  branchName,
+  rewardLabel,
+  proofStatus,
+  giftClaimed,
+  onRetake,
+}: {
+  token: string;
+  poster: Blob;
+  handle: string;
+  profileSaved?: boolean;
+  customerName?: string;
+  branchName?: string;
+  rewardLabel?: string;
+  proofStatus?: ProofProgress;
+  giftClaimed?: boolean;
+  onRetake?: () => void;
+}) {
   const [instagram, setInstagram] = useState(handle);
   const [ready, setReady] = useState(profileSaved);
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
   const [proofs, setProofs] = useState<Partial<Record<ShareProof, true>>>({});
+  const [serverProofs, setServerProofs] = useState<ProofProgress | undefined>(proofStatus);
+  const [claimed, setClaimed] = useState(Boolean(giftClaimed));
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const shareAttempt = useRef<ShareAttempt | null>(null);
@@ -102,10 +131,71 @@ export function ShareJourney({
     }
   }
 
+  async function copyShareCaption() {
+    try {
+      await navigator.clipboard.writeText(caption);
+      setNotice("Caption copied! Paste it when posting your poster.");
+    } catch {
+      setNotice(caption);
+    }
+  }
+
+  async function refreshStatus() {
+    setBusy(true);
+    setError("");
+    try {
+      const latest = await openCustomerLink(token);
+      setServerProofs(latest.proofs);
+      setClaimed(Boolean(latest.gift_claimed));
+      setNotice(latest.proofs?.ready ? "All required shares verified! Show your pass at the counter." : "Verification status updated.");
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function statusFor(id: ShareProof) {
+    if (id === "whatsapp") return serverProofs?.whatsapp_status;
+    if (id === "instagram") return serverProofs?.instagram_screenshot || serverProofs?.instagram_follow;
+    return serverProofs?.more_screenshot;
+  }
+
   return (
     <section className="phone-card review-card">
-      <h1 className="phone-title">{ready ? "Share your poster" : "Your Instagram ID"}</h1>
+      {rewardLabel && (
+        <div className="journey-gift-pill">🎁 Your Prize: {rewardLabel}</div>
+      )}
+      <h1 className="phone-title">
+        {ready
+          ? customerName ? `Share your poster, ${customerName.split(" ")[0]}` : "Share your poster"
+          : "Your Instagram ID"}
+      </h1>
+      {(serverProofs?.ready || claimed) && rewardLabel && (
+        <div className="journey-pass">
+          <b>{claimed ? "✅ Gift Collected" : "🔓 Gift Unlocked — Ready to Collect!"}</b>
+          <span>
+            {customerName || "Customer"} · {rewardLabel}
+            {branchName ? ` · SKY ${branchName}` : ""}
+          </span>
+        </div>
+      )}
       {preview && <img className="journey-poster" src={preview} alt="Your Karthigai Deepam poster" />}
+      {ready && (
+        <div className="journey-toolbar">
+          <button type="button" className="journey-tool-btn" onClick={() => download(poster, filename)}>
+            <Download size={15} aria-hidden="true" /> Download
+          </button>
+          <button type="button" className="journey-tool-btn" onClick={() => void copyShareCaption()}>
+            <Copy size={15} aria-hidden="true" /> Copy caption
+          </button>
+          {onRetake && (
+            <button type="button" className="journey-tool-btn" onClick={onRetake}>
+              <RotateCcw size={15} aria-hidden="true" /> Retake
+            </button>
+          )}
+        </div>
+      )}
       {!ready ? (
         <form onSubmit={async (event) => {
           event.preventDefault();
@@ -124,17 +214,38 @@ export function ShareJourney({
           </div>
           <button className="spin-button phone-continue" disabled={busy}>Continue to sharing</button>
         </form>
-      ) : platforms.map((platform) => (
-        <div key={platform.id} className="journey-share-option">
-          <button type="button" className="spin-button" disabled={busy} onClick={() => void share(platform)}>{platform.share}</button>
-          <label htmlFor={`journey-proof-${platform.id}`}>{platform.proof}</label>
-          <input id={`journey-proof-${platform.id}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => {
-            void proof(platform.id, event.currentTarget.files?.[0]);
-            event.currentTarget.value = "";
-          }} />
-          {proofs[platform.id] && <span className="phone-help">Screenshot received</span>}
-        </div>
-      ))}
+      ) : (
+        <>
+          {platforms.map((platform) => {
+            const st = statusFor(platform.id);
+            return (
+              <div key={platform.id} className="journey-share-option">
+                <button type="button" className="spin-button" disabled={busy} onClick={() => void share(platform)}>{platform.share}</button>
+                <label htmlFor={`journey-proof-${platform.id}`}>{platform.proof}</label>
+                <input id={`journey-proof-${platform.id}`} className="journey-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => {
+                  void proof(platform.id, event.currentTarget.files?.[0]);
+                  event.currentTarget.value = "";
+                }} />
+                {(proofs[platform.id] || st) && (
+                  <span className={`proof-status-pill ${st === "verified" ? "ok" : st === "rejected" ? "bad" : ""}`}>
+                    {st === "verified"
+                      ? "✓ Verified by SKY"
+                      : st === "rejected"
+                        ? "✕ Please upload a clearer screenshot"
+                        : "Screenshot received"}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {(Object.keys(proofs).length > 0 || serverProofs?.whatsapp_status || serverProofs?.instagram_follow) && (
+            <button type="button" className="text-button" disabled={busy} onClick={() => void refreshStatus()}>
+              Check verification status
+            </button>
+          )}
+          <IphoneBanner />
+        </>
+      )}
       {notice && <p role="status" className="phone-help">{notice}</p>}
       {error && <p role="alert" className="phone-help phone-help-error">{error}</p>}
     </section>

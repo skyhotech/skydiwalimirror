@@ -125,8 +125,12 @@ class PublicBranchSerializer(serializers.ModelSerializer):
 def _local_images(data):
     """Images load from whichever site shows the page: a full VPS address would
     skip Vercel's cache."""
+    image_keys = {
+        "artwork", "image", "selfie", "poster", "selfie_thumb", "poster_thumb",
+        "invoice_image", "whatsapp_proof", "follow_proof", "instagram_proof", "more_proof",
+    }
     return {
-        key: urlsplit(value).path if key in {"artwork", "image", "selfie", "poster", "selfie_thumb", "poster_thumb", "invoice_image", "whatsapp_proof", "follow_proof"} and isinstance(value, str) and "/media/" in value else value
+        key: urlsplit(value).path if key in image_keys and isinstance(value, str) and "/media/" in value else value
         for key, value in data.items()
     }
 
@@ -145,6 +149,8 @@ def spin_item_image(item):
 
 
 class SpinItemSerializer(serializers.ModelSerializer):
+    win_count = serializers.IntegerField(read_only=True, default=0)
+
     def validate(self, data):
         low = data.get("min_bill", getattr(self.instance, "min_bill", 0))
         high = data.get("max_bill", getattr(self.instance, "max_bill", None))
@@ -162,8 +168,8 @@ class SpinItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SpinItem
-        fields = ["id", "slug", "name", "image", "min_bill", "max_bill", "weight", "is_active"]
-        read_only_fields = ["slug"]
+        fields = ["id", "slug", "name", "image", "min_bill", "max_bill", "weight", "is_active", "win_count"]
+        read_only_fields = ["slug", "win_count"]
 
 
 def wheel_items(items):
@@ -180,11 +186,26 @@ def reward_progress(customer, kinds):
         "instagram_post": "posted_instagram" in kinds,
         "instagram_follow": customer.follow_proof_status or "",
         "whatsapp_status": customer.whatsapp_proof_status or "",
+        "instagram_screenshot": customer.instagram_proof_status or "",
+        "more_screenshot": customer.more_proof_status or "",
         "google_review_opened": "google_review_opened" in kinds,
         "ready": "posted_instagram" in kinds
         and customer.follow_proof_status == "verified"
         and customer.whatsapp_proof_status == "verified",
     }
+
+
+def gift_claim_state(events):
+    """Derives physical gift handover state from chronological customer events."""
+    claimed, claimed_at, claimed_by = False, None, ""
+    for e in events:
+        if e.kind == "gift_claimed":
+            claimed = True
+            claimed_at = e.created_at
+            claimed_by = e.detail.get("by", "")
+        elif e.kind == "gift_unclaimed":
+            claimed, claimed_at, claimed_by = False, None, ""
+    return claimed, claimed_at, claimed_by
 
 
 class CustomerSerializer(serializers.ModelSerializer):
@@ -193,6 +214,35 @@ class CustomerSerializer(serializers.ModelSerializer):
     repeat_of_phone = serializers.CharField(source="repeat_of.phone", read_only=True, default=None)
     stage = serializers.CharField(read_only=True)
     progress = serializers.SerializerMethodField()
+    link = serializers.SerializerMethodField()
+    gift_claimed = serializers.SerializerMethodField()
+    gift_claimed_at = serializers.SerializerMethodField()
+    gift_claimed_by = serializers.SerializerMethodField()
+    admin_notes = serializers.SerializerMethodField()
+
+    def get_link(self, obj):
+        return spin_link(obj.spin_token) if obj.spin_token else ""
+
+    def get_gift_claimed(self, obj):
+        return gift_claim_state(obj.events.all())[0]
+
+    def get_gift_claimed_at(self, obj):
+        dt = gift_claim_state(obj.events.all())[1]
+        return dt.isoformat() if dt else None
+
+    def get_gift_claimed_by(self, obj):
+        return gift_claim_state(obj.events.all())[2]
+
+    def get_admin_notes(self, obj):
+        return [
+            {
+                "text": e.detail.get("note", ""),
+                "by": e.detail.get("by", ""),
+                "created_at": e.created_at.isoformat(),
+            }
+            for e in obj.events.all()
+            if e.kind == "admin_note" and e.detail.get("note")
+        ]
 
     def get_progress(self, obj):
         return reward_progress(obj, {e.kind for e in obj.events.all()})
@@ -229,7 +279,12 @@ class CustomerSerializer(serializers.ModelSerializer):
             "consent_at", "has_face", "repeat_of", "repeat_of_phone",
             "poster_thumb", "selfie_thumb", "branch", "branch_name",
             "email", "product_details", "imei", "invoice_number", "bill_value",
-            "invoice_image", "blur_score", "link_version", "stage", "shared_on", "posts", "facebook_profile", "whatsapp_proof", "whatsapp_proof_status", "follow_proof", "follow_proof_status", "progress", "rating", "review", "terms_accepted_at", "video_review", "instagram_id",
+            "invoice_image", "blur_score", "link_version", "stage", "shared_on", "posts",
+            "facebook_profile", "whatsapp_proof", "whatsapp_proof_status",
+            "follow_proof", "follow_proof_status", "instagram_proof", "instagram_proof_status",
+            "more_proof", "more_proof_status", "progress", "rating", "review",
+            "terms_accepted_at", "video_review", "instagram_id",
+            "link", "gift_claimed", "gift_claimed_at", "gift_claimed_by", "admin_notes",
         ]
         read_only_fields = fields
 
@@ -244,14 +299,30 @@ class CustomerDetailSerializer(CustomerSerializer):
     """One customer for the admin: everything, including the journey."""
 
     events = CustomerEventSerializer(many=True, read_only=True)
-    link = serializers.SerializerMethodField()
-
-    def get_link(self, obj):
-        return spin_link(obj.spin_token) if obj.spin_token else ""
 
     class Meta(CustomerSerializer.Meta):
-        fields = [*CustomerSerializer.Meta.fields, "ocr_text", "events", "link"]
+        fields = [*CustomerSerializer.Meta.fields, "ocr_text", "events"]
         read_only_fields = fields
+
+
+class CustomerAdminUpdateSerializer(serializers.Serializer):
+    """Safe staff-editable customer fields and optional staff note."""
+
+    name = serializers.CharField(max_length=80, required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    product_details = serializers.CharField(max_length=160, required=False, allow_blank=True)
+    instagram_id = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    facebook_profile = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    branch = serializers.PrimaryKeyRelatedField(
+        queryset=Branch.objects.all(), allow_null=True, required=False
+    )
+    admin_note = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+    def validate_instagram_id(self, value):
+        value = value.strip().lstrip("@")
+        if value and not re.fullmatch(r"[A-Za-z0-9._]{1,30}", value):
+            raise serializers.ValidationError("Enter a valid Instagram ID.")
+        return value
 
 
 def _phone_regex():

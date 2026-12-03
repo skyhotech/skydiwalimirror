@@ -9,6 +9,7 @@ import {
   Download,
   UserPlus,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useCamera } from "../hooks/useCamera";
@@ -414,7 +415,7 @@ export default function CameraStudio({ linked = false }: { linked?: boolean }) {
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => void shoot()}
           >
-            <Instagram size={21} aria-hidden="true" />
+            {linked ? <Camera size={21} aria-hidden="true" /> : <Instagram size={21} aria-hidden="true" />}
             <span>
               {busy
                 ? "Preparing…"
@@ -423,6 +424,26 @@ export default function CameraStudio({ linked = false }: { linked?: boolean }) {
                   : linked ? "Take selfie" : "Post on Instagram"}
             </span>
           </button>
+          {linked && product && !completed && (
+            <button
+              type="button"
+              className="linked-retake-selfie"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => s.setStep("selfie")}
+            >
+              <RefreshCw size={14} aria-hidden="true" /> Retake selfie
+            </button>
+          )}
+          {!completed && camera.torchSupported && (
+            <button
+              type="button"
+              className={`stage-torch icon-button${camera.torch ? " on" : ""}`}
+              aria-label={camera.torch ? "Turn off flash" : "Turn on flash"}
+              onClick={() => void camera.toggleTorch()}
+            >
+              <Zap size={17} />
+            </button>
+          )}
           {!completed && (
             <button
               className="stage-close icon-button"

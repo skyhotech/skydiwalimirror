@@ -18,7 +18,8 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.views.decorators.http import require_safe
 import re
-from django.db.models import Avg, Count, Max, Q, Sum
+from django.db.models import Avg, Count, IntegerField, Max, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce, ExtractHour
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -42,6 +43,8 @@ from .serializers import (
     spin_link,
     ApprovalSerializer,
     reward_progress,
+    gift_claim_state,
+    CustomerAdminUpdateSerializer,
     CustomerDetailSerializer,
     CustomerEventSerializer,
     CustomerIntakeSerializer,
@@ -123,6 +126,7 @@ def _log(customer, kind, **detail):
     CustomerEvent.objects.create(
         customer=customer, phone=customer.phone or "", kind=kind, detail=detail
     )
+    _clear_admin_caches()
 
 
 def _file_under(customer, branch):
@@ -387,15 +391,39 @@ class CustomerLink(APIView):
             won = SpinItem.objects.filter(slug=customer.reward).first()
         if won and won not in items:
             items.append(won)
+        events = list(customer.events.all())
+        kinds = {e.kind for e in events}
         return Response({
             "phone": customer.phone, "name": customer.name, "reward": customer.reward or None,
             "items": wheel_items(items),
             "next": customer.next_step,
             "video_review": customer.video_review,
             "instagram_id": customer.instagram_id,
-            "instagram_profile_saved": bool(customer.instagram_id and customer.events.filter(kind="profile_instagram").exists()),
+            "instagram_profile_saved": bool(customer.instagram_id and "profile_instagram" in kinds),
             "poster": customer.poster.url if customer.poster else None,
+            "branch_name": customer.branch_name,
+            "bill_value": str(customer.bill_value) if customer.bill_value is not None else None,
+            "proofs": reward_progress(customer, kinds),
+            "gift_claimed": gift_claim_state(events)[0],
         }, headers={"Cache-Control": "private, no-store"})
+
+
+@require_safe
+def customer_link_qr(request, token):
+    """PNG QR code for a verified customer spin link, shown on the store counter screen."""
+    import qrcode
+
+    if not token or len(token) > 64 or not Customer.objects.filter(spin_token=token).exists():
+        return HttpResponse(status=404)
+    code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=2)
+    code.add_data(spin_link(token))
+    code.make(fit=True)
+    out = io.BytesIO()
+    code.make_image(fill_color="#17120d", back_color="white").save(out, format="PNG")
+    response = HttpResponse(out.getvalue(), content_type="image/png")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 class CustomerSpin(APIView):
@@ -568,6 +596,7 @@ class ManagerCheck(APIView):
                     "ocr_text": (cache.get(f"invoice-scan:{request.data.get('scan', '')}") or "")[:4000],
                 },
             )
+            _clear_admin_caches()
             raise
 
     def check(self, request):
@@ -577,7 +606,7 @@ class ManagerCheck(APIView):
         data["invoice_filename_key"] = cache.get(f"invoice-filename:{data['scan']}")
         if data["scan"].startswith("f1_") and not data["invoice_filename_key"]:
             raise ValidationError({"invoice_image": ["Please upload the invoice again."]})
-        branch = Branch.objects.filter(slug=data["branch"], is_active=True).first() if data["branch"] else None
+        branch = _branch(data["branch"])
         customer = _save_purchase(data, branch)
         return Response({"phone": customer.phone, "link": spin_link(customer.spin_token)})
 
@@ -831,12 +860,27 @@ class CustomerProof(APIView):
         return Response({"status": "pending"})
 
 
+def _clear_admin_caches():
+    cache.delete_many(["admin_stats:all", "admin_stats:karthigai", "admin_stats:other", "admin_analytics"])
+
+
+def _annotate_claim_state(qs):
+    latest = Subquery(
+        CustomerEvent.objects.filter(
+            customer=OuterRef("pk"),
+            kind__in=("gift_claimed", "gift_unclaimed"),
+        ).order_by("-created_at", "-id").values("kind")[:1]
+    )
+    return qs.annotate(_claim_state=latest)
+
+
 @api_view(["POST"])
 @permission_classes([IsAdminUser])
 def verify_proof(request, pk, kind="whatsapp"):
-    """Staff mark a proof screenshot (WhatsApp Status or Instagram follow) as
-    verified or rejected."""
-    image_field, status_field, _ = PROOFS.get(kind, PROOFS["whatsapp"])
+    """Staff mark a proof screenshot as verified or rejected."""
+    if kind not in PROOFS:
+        return Response({"detail": "Unknown proof type."}, status=404)
+    image_field, status_field, _ = PROOFS[kind]
     customer = Customer.objects.filter(pk=pk).first()
     if customer is None or not getattr(customer, image_field):
         return Response({"detail": "No screenshot for this customer."}, status=404)
@@ -845,6 +889,7 @@ def verify_proof(request, pk, kind="whatsapp"):
     with transaction.atomic():
         customer.save(update_fields=[status_field, "updated_at"])
         _log(customer, f"{kind}_{verdict}", by=request.user.get_username())
+    _clear_admin_caches()
     return Response({"status": verdict})
 
 
@@ -930,13 +975,55 @@ class MirrorViewSet(viewsets.ModelViewSet):
         with transaction.atomic():
             for position, pk in enumerate(ids, start=1):
                 Mirror.objects.filter(pk=pk).update(order=position, updated_at=timezone.now())
+        cache.delete_many(["mirrors_version", "mirrors_list_data"])
         return Response({"ok": True})
+
+    @action(detail=True, methods=["post"])
+    def duplicate(self, request, pk=None):
+        source = self.get_object()
+        last = Mirror.objects.order_by("-order").values_list("order", flat=True).first()
+        artwork_copy = None
+        if source.artwork:
+            try:
+                with source.artwork.open("rb") as f:
+                    ext = source.artwork.name.rsplit(".", 1)[-1].lower()
+                    artwork_copy = ContentFile(f.read(), name=f"{source.slug}-copy.{ext}")
+            except FileNotFoundError:
+                artwork_copy = None
+        if artwork_copy is None:
+            return Response({"detail": "Source mirror artwork file is unavailable."}, status=400)
+        clone = Mirror(
+            name=f"{source.name[:70]} (Copy)",
+            subtitle=source.subtitle,
+            artwork=artwork_copy,
+            bg=source.bg,
+            ink=source.ink,
+            gold=source.gold,
+            accent=source.accent,
+            light=source.light,
+            arch=source.arch,
+            selfie=dict(source.selfie),
+            product=dict(source.product),
+            is_active=False,
+            order=(last or 0) + 1,
+        )
+        clone.save()
+        _clear_admin_caches()
+        return Response(MirrorSerializer(clone, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
 def _customer_date_bounds(params):
     """Interpret the inclusive date range using the store's timezone."""
-    if params.get("period") == "today":
-        first = last = timezone.localdate()
+    period = params.get("period")
+    today_date = timezone.localdate()
+    if period == "today":
+        first = last = today_date
+    elif period == "yesterday":
+        first = last = today_date - timedelta(days=1)
+    elif period == "7d":
+        first, last = today_date - timedelta(days=6), today_date
+    elif period == "30d":
+        first, last = today_date - timedelta(days=29), today_date
     else:
         dates = {}
         for name in ("date_from", "date_to"):
@@ -962,9 +1049,22 @@ def _customer_date_bounds(params):
     return bounds
 
 
+def _delete_customer_files(instance):
+    files = [(f.storage, f.name) for f in (
+        instance.poster, instance.selfie, instance.poster_thumb, instance.selfie_thumb,
+        instance.invoice_image, instance.whatsapp_proof, instance.follow_proof,
+        instance.instagram_proof, instance.more_proof,
+    ) if f]
+    pdf_path = _paired_invoice_pdf(instance.invoice_image.name)
+    if pdf_path:
+        files.append((instance.invoice_image.storage, pdf_path))
+    return files
+
+
 class CustomerViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
@@ -977,36 +1077,211 @@ class CustomerViewSet(
 
     def get_queryset(self):
         qs = Customer.objects.select_related("mirror", "branch", "repeat_of").prefetch_related("events")
-        if self.request.query_params.get("abandoned"):
+        params = self.request.query_params
+        if params.get("abandoned"):
             qs = _link_unsent(qs)
-        if self.request.query_params.get("video"):
+        if params.get("video"):
             qs = qs.filter(video_review=True)
-        reached = self.request.query_params.get("reached")
+        if params.get("pending_proof"):
+            qs = qs.filter(
+                Q(whatsapp_proof_status="pending")
+                | Q(follow_proof_status="pending")
+                | Q(instagram_proof_status="pending")
+                | Q(more_proof_status="pending")
+            )
+        reached = params.get("reached")
         if reached == "shared":
             qs = qs.filter(events__kind__in=CustomerEvent.SHARE_KINDS).distinct()
         elif reached:
             qs = qs.filter(events__kind=reached).distinct()
+        reward = params.get("reward")
+        if reward == "any":
+            qs = qs.exclude(reward="")
+        elif reward == "none":
+            qs = qs.filter(reward="")
+        elif reward:
+            qs = qs.filter(reward=reward[:40])
+        rating = params.get("rating")
+        if rating == "any":
+            qs = qs.filter(rating__isnull=False)
+        elif rating in ("1", "2", "3", "4", "5"):
+            qs = qs.filter(rating=int(rating))
+        claimed = params.get("claimed")
+        if claimed in ("1", "true"):
+            qs = _annotate_claim_state(qs).filter(_claim_state="gift_claimed")
+        elif claimed in ("0", "false"):
+            qs = _annotate_claim_state(qs).exclude(reward="").exclude(_claim_state="gift_claimed")
         # ?season=karthigai → only Karthigai Deepam mirror; =other → everything else
-        season = self.request.query_params.get("season")
+        season = params.get("season")
         if season == "karthigai":
             qs = qs.filter(mirror__slug="karthigai-deepam")
         elif season == "other":
             qs = qs.exclude(mirror__slug="karthigai-deepam")
-        mirror = self.request.query_params.get("mirror")
+        mirror = params.get("mirror")
         if mirror:
             qs = qs.filter(mirror_id=_positive_id(mirror, "mirror"))
-        branch = self.request.query_params.get("branch")
+        branch = params.get("branch")
         if branch == "none":
             qs = qs.filter(branch__isnull=True)
         elif branch:
             qs = qs.filter(branch_id=_positive_id(branch, "branch"))
-        search = self.request.query_params.get("q")
+        search = params.get("q")
         if search:
             qs = qs.filter(
                 Q(name__icontains=search) | Q(phone__icontains=search)
                 | Q(imei__icontains=search) | Q(invoice_number__icontains=search)
+                | Q(product_details__icontains=search) | Q(instagram_id__icontains=search)
             )
-        return qs.filter(**_customer_date_bounds(self.request.query_params))
+        qs = qs.filter(**_customer_date_bounds(params))
+        sort = params.get("sort")
+        sort_map = {
+            "oldest": ("created_at", "id"),
+            "bill_desc": ("-bill_value", "-created_at"),
+            "bill_asc": ("bill_value", "-created_at"),
+            "rating_desc": ("-rating", "-created_at"),
+            "rating_asc": ("rating", "-created_at"),
+        }
+        if sort in sort_map:
+            qs = qs.order_by(*sort_map[sort])
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        clean_base = Customer.objects.filter(pk__in=queryset.values("pk"))
+        today_start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        agg = clean_base.aggregate(
+            total=Count("id"),
+            today=Count("id", filter=Q(created_at__gte=today_start)),
+            total_sales=Sum("bill_value"),
+            avg_bill=Avg("bill_value"),
+            gifts_given=Count("id", filter=~Q(reward="")),
+            posters_made=Count("id", filter=~Q(poster="")),
+            pending_proofs=Count(
+                "id",
+                filter=Q(whatsapp_proof_status="pending")
+                | Q(follow_proof_status="pending")
+                | Q(instagram_proof_status="pending")
+                | Q(more_proof_status="pending"),
+            ),
+        )
+        agg["gifts_claimed"] = _annotate_claim_state(clean_base).filter(_claim_state="gift_claimed").count()
+        agg["total_sales"] = float(agg["total_sales"] or 0)
+        agg["avg_bill"] = round(float(agg["avg_bill"] or 0), 2)
+
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            resp = self.get_paginated_response(serializer.data)
+            resp.data["summary"] = agg
+            return resp
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({"count": len(serializer.data), "results": serializer.data, "summary": agg})
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        ser = CustomerAdminUpdateSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        data = ser.validated_data
+        changed_fields = []
+        for field in ("name", "email", "product_details", "instagram_id", "facebook_profile"):
+            if field in data and getattr(instance, field) != data[field]:
+                setattr(instance, field, data[field])
+                changed_fields.append(field)
+        if "branch" in data:
+            new_branch = data["branch"]
+            if instance.branch_id != (new_branch.pk if new_branch else None):
+                instance.branch = new_branch
+                instance.branch_name = new_branch.name if new_branch else ""
+                changed_fields.extend(["branch", "branch_name"])
+        note = data.get("admin_note", "").strip()
+        with transaction.atomic():
+            if changed_fields:
+                instance.save(update_fields=[*changed_fields, "updated_at"])
+                _log(instance, "admin_edited", by=request.user.get_username(), fields=changed_fields)
+            if note:
+                _log(instance, "admin_note", by=request.user.get_username(), note=note)
+        _clear_admin_caches()
+        instance = self.get_queryset().get(pk=instance.pk)
+        return Response(CustomerDetailSerializer(instance, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"], url_path="claim-gift")
+    def claim_gift(self, request, pk=None):
+        customer = self.get_object()
+        claimed = request.data.get("claimed") in (True, "true", "1", 1)
+        note = str(request.data.get("note", "")).strip()[:200]
+        kind = "gift_claimed" if claimed else "gift_unclaimed"
+        detail = {"by": request.user.get_username()}
+        if note:
+            detail["note"] = note
+        _log(customer, kind, **detail)
+        _clear_admin_caches()
+        return Response({
+            "gift_claimed": claimed,
+            "gift_claimed_by": request.user.get_username() if claimed else "",
+            "gift_claimed_at": timezone.now().isoformat() if claimed else None,
+        })
+
+    @action(detail=True, methods=["post"], url_path="mark-sent")
+    def mark_sent(self, request, pk=None):
+        customer = self.get_object()
+        _log(customer, "whatsapp_sent", version=customer.link_version, by=request.user.get_username())
+        _clear_admin_caches()
+        return Response({"ok": True, "link": spin_link(customer.spin_token) if customer.spin_token else ""})
+
+    @action(detail=True, methods=["post"], url_path="regenerate-link")
+    def regenerate_link(self, request, pk=None):
+        customer = self.get_object()
+        customer.spin_token = secrets.token_urlsafe(24)
+        customer.link_version += 1
+        with transaction.atomic():
+            customer.save(update_fields=["spin_token", "link_version", "updated_at"])
+            _log(customer, "link_regenerated", version=customer.link_version, by=request.user.get_username())
+        return Response({
+            "phone": customer.phone,
+            "link": spin_link(customer.spin_token),
+            "link_version": customer.link_version,
+        })
+
+    @action(detail=False, methods=["post"], url_path="bulk")
+    def bulk_action(self, request):
+        ids = request.data.get("ids")
+        act = request.data.get("action")
+        if not isinstance(ids, list) or not (1 <= len(ids) <= 200) or any(type(i) is not int or i <= 0 for i in ids):
+            return Response({"ids": "Select between 1 and 200 customers."}, status=400)
+        if act not in ("claim_gift", "unclaim_gift", "verify_proofs", "delete"):
+            return Response({"action": "Unsupported bulk action."}, status=400)
+        targets = list(Customer.objects.filter(pk__in=ids))
+        by = request.user.get_username()
+        affected = 0
+        if act in ("claim_gift", "unclaim_gift"):
+            kind = "gift_claimed" if act == "claim_gift" else "gift_unclaimed"
+            with transaction.atomic():
+                for c in targets:
+                    if c.reward or act == "unclaim_gift":
+                        _log(c, kind, by=by)
+                        affected += 1
+        elif act == "verify_proofs":
+            with transaction.atomic():
+                for c in targets:
+                    changed = []
+                    for p_kind, (img_field, st_field, _) in PROOFS.items():
+                        if getattr(c, img_field) and getattr(c, st_field) != "verified":
+                            setattr(c, st_field, "verified")
+                            changed.append(st_field)
+                            _log(c, f"{p_kind}_verified", by=by)
+                    if changed:
+                        c.save(update_fields=[*changed, "updated_at"])
+                        affected += 1
+        elif act == "delete":
+            all_files = []
+            for c in targets:
+                all_files.extend(_delete_customer_files(c))
+            with transaction.atomic():
+                affected = len(targets)
+                Customer.objects.filter(pk__in=[c.pk for c in targets]).delete()
+                transaction.on_commit(lambda: [s.delete(n) for s, n in all_files])
+        _clear_admin_caches()
+        return Response({"ok": True, "affected": affected})
 
     @action(detail=True, methods=["get"], url_path="invoice-pdf")
     def invoice_pdf(self, request, pk=None):
@@ -1038,16 +1313,11 @@ class CustomerViewSet(
         return response
 
     def perform_destroy(self, instance):
-        files = [(f.storage, f.name) for f in (
-            instance.poster, instance.selfie, instance.poster_thumb, instance.selfie_thumb,
-            instance.invoice_image, instance.whatsapp_proof, instance.follow_proof,
-        ) if f]
-        pdf_path = _paired_invoice_pdf(instance.invoice_image.name)
-        if pdf_path:
-            files.append((instance.invoice_image.storage, pdf_path))
+        files = _delete_customer_files(instance)
         with transaction.atomic():
             instance.delete()
             transaction.on_commit(lambda: [storage.delete(name) for storage, name in files])
+        _clear_admin_caches()
 
     @action(detail=False, methods=["get"])
     def failed(self, request):
@@ -1076,9 +1346,31 @@ class CustomerViewSet(
         rows = self.get_queryset().order_by("created_at")
         writer = csv.writer(Output())
         def content():
-            yield writer.writerow(['id', 'phone', 'name', 'branch', 'mirror', 'reward', 'same_face_as', 'consent_at', 'created_at', 'poster_url', 'selfie_url', 'stage', 'rating', 'review', 'terms_accepted_at', 'video_review', 'instagram_id', 'email', 'product_details', 'imei', 'invoice_number', 'bill_value', 'invoice_image_url'])
+            yield writer.writerow([
+                'id', 'phone', 'name', 'branch', 'mirror', 'reward', 'gift_claimed', 'same_face_as',
+                'consent_at', 'created_at', 'poster_url', 'selfie_url', 'stage', 'rating', 'review',
+                'terms_accepted_at', 'video_review', 'instagram_id', 'email', 'product_details',
+                'imei', 'invoice_number', 'bill_value', 'invoice_image_url',
+                'whatsapp_proof_status', 'follow_proof_status', 'instagram_proof_status',
+            ])
             for c in rows.iterator(chunk_size=500):
-                yield writer.writerow([_csv_cell(v) for v in [c.pk, c.phone, c.name, c.branch_name, c.mirror_name, c.reward, c.repeat_of.phone if c.repeat_of else '', c.consent_at.isoformat() if c.consent_at else '', c.created_at.isoformat(), request.build_absolute_uri(c.poster.url) if c.poster else '', request.build_absolute_uri(c.selfie.url) if c.selfie else '', c.stage, c.rating or '', c.review, c.terms_accepted_at.isoformat() if c.terms_accepted_at else '', 'yes' if c.video_review else 'no', c.instagram_id, c.email, c.product_details, c.imei, c.invoice_number, c.bill_value or '', request.build_absolute_uri(c.invoice_image.url) if c.invoice_image else '']])
+                claimed = gift_claim_state(c.events.all())[0]
+                yield writer.writerow([_csv_cell(v) for v in [
+                    c.pk, c.phone, c.name, c.branch_name, c.mirror_name, c.reward,
+                    'yes' if claimed else 'no',
+                    c.repeat_of.phone if c.repeat_of else '',
+                    c.consent_at.isoformat() if c.consent_at else '',
+                    c.created_at.isoformat(),
+                    request.build_absolute_uri(c.poster.url) if c.poster else '',
+                    request.build_absolute_uri(c.selfie.url) if c.selfie else '',
+                    c.stage, c.rating or '', c.review,
+                    c.terms_accepted_at.isoformat() if c.terms_accepted_at else '',
+                    'yes' if c.video_review else 'no',
+                    c.instagram_id, c.email, c.product_details, c.imei, c.invoice_number,
+                    c.bill_value or '',
+                    request.build_absolute_uri(c.invoice_image.url) if c.invoice_image else '',
+                    c.whatsapp_proof_status, c.follow_proof_status, c.instagram_proof_status,
+                ]])
         response = StreamingHttpResponse(content(), content_type="text/csv")
         response["Content-Disposition"] = f'attachment; filename="sky-customers-{timezone.localdate():%Y%m%d}.csv"'
         return response
@@ -1102,13 +1394,19 @@ def _customer_stats(customers):
         customers=Count("id"),
         customers_today=Count("id", filter=Q(created_at__gte=today)),
         gifts=Count("id", filter=~Q(reward="")),
+        posters=Count("id", filter=~Q(poster="")),
         repeat_faces=Count("id", filter=Q(repeat_of__isnull=False)),
+        total_sales=Sum("bill_value"),
+        avg_bill=Avg("bill_value"),
         rating_avg=Avg("rating"), rating_n=Count("rating"),
         **{
             f"day{i}": Count("id", filter=Q(created_at__gte=d, created_at__lt=d + timedelta(days=1)))
             for i, d in enumerate(days)
         },
     )
+    totals["total_sales"] = float(totals["total_sales"] or 0)
+    totals["avg_bill"] = round(float(totals["avg_bill"] or 0), 2)
+    totals["gifts_claimed"] = _annotate_claim_state(customers).filter(_claim_state="gift_claimed").count()
     per_day = [{"date": d.date().isoformat(), "count": totals.pop(f"day{i}")} for i, d in enumerate(days)]
     platform_rows = list(CustomerEvent.objects.filter(customer__in=customers, kind__in=CustomerEvent.SHARE_KINDS + CustomerEvent.OPEN_KINDS + CustomerEvent.POSTED_KINDS).values("kind").annotate(n=Count("id")))
     def platform_counts(kinds):
@@ -1139,7 +1437,7 @@ def _customer_stats(customers):
         "rating": rating,
         "reviews": list(
             customers.exclude(rating=None).order_by("-updated_at")
-            .values("id", "name", "branch_name", "rating", "review")[:6]
+            .values("id", "name", "phone", "branch_name", "rating", "review", "updated_at")[:6]
         ),
         **totals,
         "per_day": per_day,
@@ -1150,57 +1448,28 @@ def _customer_stats(customers):
 
 @api_view(["GET"])
 @permission_classes([IsAdminUser])
-def database_backup(request):
-    """The whole database (every table and row) as a .sql file, streamed."""
-    import os
-    import subprocess
-
-    from django.db import connection
-
-    db = settings.DATABASES["default"]
-    name = f"sky-database-{timezone.localtime():%Y%m%d-%H%M}.sql"
-    if connection.vendor == "mysql":
-        proc = subprocess.Popen(
-            ["mysqldump", "--single-transaction", "--quick", "--no-tablespaces",
-             "--routines", "-h", db["HOST"] or "127.0.0.1", "-P", str(db["PORT"] or 3306),
-             "-u", db["USER"], db["NAME"]],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env={**os.environ, "MYSQL_PWD": db["PASSWORD"]},  # never on the command line
-        )
-
-        def chunks():
-            try:
-                yield from iter(lambda: proc.stdout.read(64 * 1024), b"")
-            finally:
-                proc.stdout.close()
-                proc.wait()
-
-        body = chunks()
-    else:
-        connection.ensure_connection()
-        body = (line + "\n" for line in connection.connection.iterdump())
-    response = StreamingHttpResponse(body, content_type="application/sql")
-    response["Content-Disposition"] = f'attachment; filename="{name}"'
-    response["Cache-Control"] = "no-store"
-    return response
-
-
-@api_view(["GET"])
-@permission_classes([IsAdminUser])
 def sharers(request, platform):
     """Everyone who shared on one platform: each customer once, with how often
-    they shared and their proof (an Instagram post link, or a WhatsApp Status
-    confirmation). Newest first, 15 a page."""
+    they shared and their proof. Newest first, 15 a page."""
     if platform not in ("instagram", "whatsapp", "facebook", "more"):
         return Response({"detail": "Unknown platform."}, status=404)
     kinds = [f"share_opened_{platform}", f"shared_{platform}", f"posted_{platform}"]
     if platform == "instagram":
-        kinds += ["follow_opened", "follow_proof_sent"]
+        kinds += ["follow_opened", "follow_proof_sent", "instagram_proof_sent"]
+    elif platform == "more":
+        kinds += ["more_proof_sent"]
     events = CustomerEvent.objects.filter(kind__in=kinds, customer__isnull=False)
     proof_filter = request.query_params.get("proof")
-    if proof_filter in ("pending", "verified", "rejected") and platform in ("instagram", "whatsapp"):
-        field = "whatsapp_proof_status" if platform == "whatsapp" else "follow_proof_status"
-        events = events.filter(**{f"customer__{field}": proof_filter})
+    if proof_filter in ("pending", "verified", "rejected"):
+        if platform == "whatsapp":
+            events = events.filter(customer__whatsapp_proof_status=proof_filter)
+        elif platform == "instagram":
+            events = events.filter(
+                Q(customer__follow_proof_status=proof_filter)
+                | Q(customer__instagram_proof_status=proof_filter)
+            )
+        elif platform == "more":
+            events = events.filter(customer__more_proof_status=proof_filter)
     rows = (
         events
         .values("customer").annotate(last=Max("created_at"),
@@ -1219,8 +1488,15 @@ def sharers(request, platform):
     results = []
     for r in chunk:
         c = customers[r["customer"]]
-        image = c.whatsapp_proof if platform == "whatsapp" else c.follow_proof if platform == "instagram" else None
-        image_status = c.whatsapp_proof_status if platform == "whatsapp" else c.follow_proof_status if platform == "instagram" else ""
+        if platform == "whatsapp":
+            image, image_status = c.whatsapp_proof, c.whatsapp_proof_status
+        elif platform == "instagram":
+            image, image_status = c.follow_proof, c.follow_proof_status
+        elif platform == "more":
+            image, image_status = c.more_proof, c.more_proof_status
+        else:
+            image, image_status = None, ""
+        post_shot = c.instagram_proof if platform == "instagram" else None
         results.append({
             "customer": c.pk, "name": c.name, "phone": c.phone, "branch": c.branch_name,
             "instagram_id": c.instagram_id, "facebook": c.facebook_profile, "reward": c.reward,
@@ -1229,9 +1505,19 @@ def sharers(request, platform):
             "proof": proof.get(c.pk, ""),
             "screenshot": image.url if image else "",
             "screenshot_status": image_status,
+            "post_screenshot": post_shot.url if post_shot else "",
+            "post_screenshot_status": c.instagram_proof_status if platform == "instagram" else "",
         })
-    return Response({"count": total, "results": results,
-                     "proved": len(set(CustomerEvent.objects.filter(kind=f"posted_{platform}").values_list("customer", flat=True)))})
+    proved_kinds = [f"posted_{platform}"]
+    if platform == "instagram":
+        proved_kinds += ["follow_proof_sent", "instagram_proof_sent"]
+    elif platform == "more":
+        proved_kinds += ["more_proof_sent"]
+    return Response({
+        "count": total,
+        "results": results,
+        "proved": len(set(CustomerEvent.objects.filter(kind__in=proved_kinds).values_list("customer", flat=True))),
+    })
 
 
 @api_view(["GET"])
@@ -1246,6 +1532,7 @@ def _resolve(event, how, user):
     for e in CustomerEvent.objects.filter(kind="check_failed", phone=event.phone):
         e.detail = {**e.detail, "resolved": how, "resolved_by": user.get_username()}
         e.save(update_fields=["detail"])
+    _clear_admin_caches()
 
 
 @api_view(["POST"])
@@ -1447,6 +1734,27 @@ def full_backup(request):
     return response
 
 
+def _sharer_customer_counts():
+    """Distinct customer counts per sharing platform for sidebar badges."""
+    counts = {}
+    for p in ("instagram", "whatsapp", "facebook", "more"):
+        kinds = [f"share_opened_{p}", f"shared_{p}", f"posted_{p}"]
+        if p == "instagram":
+            kinds += ["follow_opened", "follow_proof_sent", "instagram_proof_sent"]
+        elif p == "more":
+            kinds += ["more_proof_sent"]
+        counts[p] = CustomerEvent.objects.filter(kind__in=kinds, customer__isnull=False).values("customer").distinct().count()
+    return counts
+
+
+def _unresolved_client_errors(limit=200):
+    rows = []
+    for e in CustomerEvent.objects.filter(kind="client_error").order_by("-created_at", "-id")[:limit]:
+        if not e.detail.get("resolved"):
+            rows.append(e)
+    return rows
+
+
 @api_view(["GET"])
 @permission_classes([IsAdminUser])
 def stats(request):
@@ -1461,12 +1769,49 @@ def stats(request):
     cache_key = f"admin_stats:{season or 'all'}"
     cached = cache.get(cache_key)
     if cached:
-        return Response(cached)
+        # Always keep live visitor count fresh even on cached stats.
+        return Response({**cached, "live": live_count()})
 
     data = _customer_stats(customers)
+    failed_attempts = _failed_attempts()
+    pending_verifications = Customer.objects.filter(
+        Q(whatsapp_proof_status="pending")
+        | Q(follow_proof_status="pending")
+        | Q(instagram_proof_status="pending")
+        | Q(more_proof_status="pending")
+    ).count()
+    client_errors = len(_unresolved_client_errors(500))
+    mirrors_agg = Mirror.objects.aggregate(mirrors=Count("id"), active_mirrors=Count("id", filter=Q(is_active=True)))
+    branches_count = Branch.objects.count()
+    spin_items_count = SpinItem.objects.count()
+    video_count = Customer.objects.filter(video_review=True).count()
+    reviews_count = Customer.objects.filter(rating__isnull=False).count()
+    sharer_badges = _sharer_customer_counts()
+
     data.update(
-        **Mirror.objects.aggregate(mirrors=Count("id"), active_mirrors=Count("id", filter=Q(is_active=True))),
-        branches=Branch.objects.count(),
+        **mirrors_agg,
+        branches=branches_count,
+        spin_items=spin_items_count,
+        pending_verifications=pending_verifications,
+        client_errors=client_errors,
+        video_reviews=video_count,
+        reviews_count=reviews_count,
+        sharer_counts=sharer_badges,
+        badges={
+            "customers": Customer.objects.count(),
+            "rejections": len(failed_attempts),
+            "verifications": pending_verifications,
+            "branches": branches_count,
+            "mirrors": mirrors_agg["mirrors"],
+            "spin_items": spin_items_count,
+            "instagram": sharer_badges["instagram"],
+            "facebook": sharer_badges["facebook"],
+            "whatsapp": sharer_badges["whatsapp"],
+            "more": sharer_badges["more"],
+            "video": video_count,
+            "reviews": reviews_count,
+            "diagnostics": client_errors,
+        },
         branch_sales=[
             {"id": b.pk, "name": b.name, "value": b.value, "n": b.n}
             for b in Branch.objects.annotate(
@@ -1475,7 +1820,7 @@ def stats(request):
         ],
         live=live_count(),
         failed_checks=CustomerEvent.objects.filter(kind="check_failed").count(),
-        abandoned=_link_unsent(Customer.objects.all()).count() + len(_failed_attempts()),
+        abandoned=_link_unsent(Customer.objects.all()).count() + len(failed_attempts),
         top_branches=list(
             Branch.objects.annotate(n=Count("customers")).order_by("-n", "name").values("id", "name", "n")
         ),
@@ -1485,13 +1830,267 @@ def stats(request):
     return Response(data)
 
 
+@api_view(["GET"])
+@permission_classes([IsAdminUser])
+def verifications(request):
+    """Unified proof moderation queue across WhatsApp, Instagram Follow, Instagram Post, and Other shares."""
+    status_filter = request.query_params.get("status", "pending")
+    kind_filter = request.query_params.get("kind", "")
+    qs = Customer.objects.select_related("branch", "mirror").prefetch_related("events").filter(
+        ~Q(whatsapp_proof="") | ~Q(follow_proof="") | ~Q(instagram_proof="") | ~Q(more_proof="")
+    )
+    if kind_filter in PROOFS:
+        img_f, st_f, _ = PROOFS[kind_filter]
+        qs = qs.exclude(**{img_f: ""})
+        if status_filter in ("pending", "verified", "rejected"):
+            qs = qs.filter(**{st_f: status_filter})
+    elif status_filter in ("pending", "verified", "rejected"):
+        qs = qs.filter(
+            Q(whatsapp_proof_status=status_filter)
+            | Q(follow_proof_status=status_filter)
+            | Q(instagram_proof_status=status_filter)
+            | Q(more_proof_status=status_filter)
+        )
+    qs = qs.order_by("-updated_at")
+    counts = Customer.objects.aggregate(
+        pending=Count(
+            "id",
+            filter=Q(whatsapp_proof_status="pending")
+            | Q(follow_proof_status="pending")
+            | Q(instagram_proof_status="pending")
+            | Q(more_proof_status="pending"),
+        ),
+        verified=Count(
+            "id",
+            filter=Q(whatsapp_proof_status="verified")
+            | Q(follow_proof_status="verified")
+            | Q(instagram_proof_status="verified")
+            | Q(more_proof_status="verified"),
+        ),
+        rejected=Count(
+            "id",
+            filter=Q(whatsapp_proof_status="rejected")
+            | Q(follow_proof_status="rejected")
+            | Q(instagram_proof_status="rejected")
+            | Q(more_proof_status="rejected"),
+        ),
+    )
+    paginator = AdminPagination()
+    page = paginator.paginate_queryset(qs, request)
+    rows = CustomerSerializer(page, many=True, context={"request": request}).data
+    resp = paginator.get_paginated_response(rows)
+    resp.data["counts"] = counts
+    return resp
+
+
+@api_view(["GET"])
+@permission_classes([IsAdminUser])
+def analytics(request):
+    """Deep-dive 30-day trends, hourly store activity, prize odds vs wins, and branch leaderboard."""
+    cached = cache.get("admin_analytics")
+    if cached and not request.query_params.get("fresh"):
+        return Response(cached)
+
+    today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    days = [today - timedelta(days=offset) for offset in range(29, -1, -1)]
+    day_filters = {}
+    for i, d in enumerate(days):
+        nxt = d + timedelta(days=1)
+        w = Q(created_at__gte=d, created_at__lt=nxt)
+        day_filters[f"c_{i}"] = Count("id", filter=w)
+        day_filters[f"s_{i}"] = Count("id", filter=w & ~Q(reward=""))
+        day_filters[f"p_{i}"] = Count("id", filter=w & ~Q(poster=""))
+        day_filters[f"v_{i}"] = Sum("bill_value", filter=w)
+    agg = Customer.objects.aggregate(**day_filters)
+    daily = [
+        {
+            "date": d.date().isoformat(),
+            "customers": agg[f"c_{i}"],
+            "spins": agg[f"s_{i}"],
+            "posters": agg[f"p_{i}"],
+            "sales": float(agg[f"v_{i}"] or 0),
+        }
+        for i, d in enumerate(days)
+    ]
+
+    # 24-hour distribution in store timezone
+    tz = timezone.get_current_timezone()
+    hour_rows = (
+        Customer.objects.annotate(hr=ExtractHour("created_at", tzinfo=tz))
+        .values("hr")
+        .annotate(n=Count("id"))
+    )
+    hours_map = {r["hr"]: r["n"] for r in hour_rows if r["hr"] is not None}
+    hours = [{"hour": h, "count": hours_map.get(h, 0)} for h in range(24)]
+
+    # Prize distribution & claim tracking
+    win_rows = {
+        r["reward"]: {"wins": r["wins"], "sales": float(r["sales"] or 0)}
+        for r in Customer.objects.exclude(reward="").values("reward").annotate(
+            wins=Count("id"), sales=Sum("bill_value")
+        )
+    }
+    claimed_by_reward = {
+        r["reward"]: r["n"]
+        for r in _annotate_claim_state(Customer.objects.exclude(reward=""))
+        .filter(_claim_state="gift_claimed")
+        .values("reward")
+        .annotate(n=Count("id"))
+    }
+    spin_items = list(SpinItem.objects.all())
+    total_active_weight = sum(max(i.weight, 1) for i in spin_items if i.is_active) or 1
+    prizes = []
+    seen_slugs = set()
+    for item in spin_items:
+        seen_slugs.add(item.slug)
+        w = win_rows.get(item.slug, {"wins": 0, "sales": 0.0})
+        prizes.append({
+            "id": item.pk,
+            "slug": item.slug,
+            "name": item.name,
+            "min_bill": float(item.min_bill),
+            "max_bill": float(item.max_bill) if item.max_bill is not None else None,
+            "weight": item.weight,
+            "weight_share": round(100 * max(item.weight, 1) / total_active_weight, 1) if item.is_active else 0.0,
+            "is_active": item.is_active,
+            "wins": w["wins"],
+            "claimed": claimed_by_reward.get(item.slug, 0),
+            "sales": w["sales"],
+        })
+    for slug, w in win_rows.items():
+        if slug not in seen_slugs:
+            prizes.append({
+                "id": None, "slug": slug, "name": slug.replace("-", " ").title(),
+                "min_bill": 0, "max_bill": None, "weight": 0, "weight_share": 0.0,
+                "is_active": False, "wins": w["wins"],
+                "claimed": claimed_by_reward.get(slug, 0), "sales": w["sales"],
+            })
+
+    # Star rating distribution 1..5
+    rating_rows = {
+        r["rating"]: r["n"]
+        for r in Customer.objects.exclude(rating=None).values("rating").annotate(n=Count("id"))
+    }
+    ratings = {str(star): rating_rows.get(star, 0) for star in range(1, 6)}
+
+    # Branch leaderboard
+    branch_qs = Branch.objects.annotate(
+        customers_n=Count("customers", distinct=True),
+        sales_total=Sum("customers__bill_value"),
+        bill_avg=Avg("customers__bill_value"),
+        spins_n=Count("customers", filter=~Q(customers__reward=""), distinct=True),
+        posters_n=Count("customers", filter=~Q(customers__poster=""), distinct=True),
+        rating_avg=Avg("customers__rating"),
+        pending_n=Count(
+            "customers",
+            filter=Q(customers__whatsapp_proof_status="pending")
+            | Q(customers__follow_proof_status="pending")
+            | Q(customers__instagram_proof_status="pending")
+            | Q(customers__more_proof_status="pending"),
+            distinct=True,
+        ),
+    ).order_by("-sales_total", "-customers_n", "name")
+    shared_by_branch = {
+        r["customer__branch"]: r["n"]
+        for r in CustomerEvent.objects.filter(
+            kind__in=CustomerEvent.SHARE_KINDS, customer__branch__isnull=False
+        ).values("customer__branch").annotate(n=Count("customer", distinct=True))
+    }
+    leaderboard = [
+        {
+            "id": b.pk,
+            "name": b.name,
+            "slug": b.slug,
+            "is_active": b.is_active,
+            "customers": b.customers_n,
+            "sales": float(b.sales_total or 0),
+            "avg_bill": round(float(b.bill_avg or 0), 2),
+            "spins": b.spins_n,
+            "posters": b.posters_n,
+            "shares": shared_by_branch.get(b.pk, 0),
+            "rating_avg": round(float(b.rating_avg), 2) if b.rating_avg is not None else None,
+            "pending_proofs": b.pending_n,
+        }
+        for b in branch_qs
+    ]
+
+    payload = {
+        "daily": daily,
+        "hours": hours,
+        "prizes": prizes,
+        "ratings": ratings,
+        "branches": leaderboard,
+    }
+    cache.set("admin_analytics", payload, 20)
+    return Response(payload)
+
+
+@api_view(["GET"])
+@permission_classes([IsAdminUser])
+def activity_feed(request):
+    """Live stream of recent store/customer events plus client crash diagnostics."""
+    kind = request.query_params.get("kind", "")
+    events_qs = CustomerEvent.objects.select_related("customer").exclude(kind="client_error")
+    if kind:
+        events_qs = events_qs.filter(kind=kind)
+    recent_events = [
+        {
+            "id": e.pk,
+            "kind": e.kind,
+            "phone": e.phone or (e.customer.phone if e.customer else ""),
+            "customer_id": e.customer_id,
+            "customer_name": e.customer.name if e.customer else "",
+            "branch": e.customer.branch_name if e.customer else e.detail.get("branch", ""),
+            "detail": e.detail,
+            "created_at": e.created_at.isoformat(),
+        }
+        for e in events_qs.order_by("-created_at", "-id")[:100]
+    ]
+    errors = [
+        {
+            "id": e.pk,
+            "detail": e.detail,
+            "created_at": e.created_at.isoformat(),
+        }
+        for e in _unresolved_client_errors(50)
+    ]
+    return Response({"events": recent_events, "client_errors": errors})
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def clear_client_errors(request):
+    """Marks one or all unresolved client_error logs as resolved."""
+    pk = request.data.get("id")
+    target_id = _positive_id(pk, "id") if pk else None
+    by = request.user.get_username()
+    count = 0
+    for e in _unresolved_client_errors(500):
+        if target_id and e.pk != target_id:
+            continue
+        e.detail = {**e.detail, "resolved": True, "resolved_by": by}
+        e.save(update_fields=["detail"])
+        count += 1
+    _clear_admin_caches()
+    return Response({"ok": True, "cleared": count})
+
+
 class SpinItemViewSet(viewsets.ModelViewSet):
     """Wheel gifts and the bill range each one is for."""
 
     serializer_class = SpinItemSerializer
     permission_classes = [IsAdminUser]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    queryset = SpinItem.objects.all()
+
+    def get_queryset(self):
+        wins = Subquery(
+            Customer.objects.filter(reward=OuterRef("slug"))
+            .values("reward")
+            .annotate(c=Count("id"))
+            .values("c")[:1],
+            output_field=IntegerField(),
+        )
+        return SpinItem.objects.annotate(win_count=Coalesce(wins, 0))
 
 
 class BranchViewSet(viewsets.ModelViewSet):

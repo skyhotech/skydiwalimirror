@@ -3843,3 +3843,508 @@ html.no-pull-refresh body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* =========================================================================
+   RESTORED & UPGRADED COMPONENT STYLES (Audit Fixes + New UX Enhancements)
+   ========================================================================= */
+
+/* 1. Minimum Bill Ineligible Modal (.notice-shade, .notice-window) */
+.notice-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 12, 8, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.notice-window {
+  width: min(420px, 100%);
+  padding: 28px 24px 24px;
+  border-radius: 22px;
+  background: #fffdf8;
+  border: 2px solid #e3c88f;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+  text-align: center;
+  color: #39231b;
+}
+
+.notice-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fff0d0, #f5d896);
+  border: 1.5px solid #d6a447;
+  color: #7a1631;
+  font: 800 24px/1 Georgia, serif;
+}
+
+.notice-window h2 {
+  margin: 0 0 10px;
+  font: 700 21px/1.25 Georgia, serif;
+  color: #7a1631;
+}
+
+.notice-window p {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #543b2e;
+}
+
+.notice-amount {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c !important;
+  font-weight: 700;
+}
+
+/* 2. Manager WhatsApp Dispatch, Counter QR & IMEI Scanner */
+.manager-whatsapp {
+  background: linear-gradient(135deg, #25d366, #128c7e) !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 24px rgba(18, 140, 126, 0.34) !important;
+}
+
+.manager-whatsapp:hover {
+  filter: brightness(1.04);
+}
+
+.manager-link-panel {
+  padding: 8px clamp(16px, 4vw, 32px) 22px;
+  display: grid;
+  gap: 10px;
+}
+
+.manager-link-panel > .phone-continue,
+.manager-link-panel > .text-button {
+  width: 100%;
+  margin: 0;
+}
+
+.manager-link-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.manager-aux-btn {
+  flex: 1 1 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #d9c5aa;
+  background: #fff8ed;
+  color: #39231b;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.manager-aux-btn:hover {
+  border-color: #924421;
+  background: #fff2dc;
+}
+
+.manager-qr-box {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1.5px solid #e3c88f;
+  text-align: center;
+}
+
+.manager-qr-box img {
+  width: 180px;
+  height: 180px;
+  image-rendering: pixelated;
+}
+
+.manager-qr-box span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #665245;
+}
+
+.manager-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.manager-scan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1.5px solid #924421;
+  background: #fff4e3;
+  color: #7a1631;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.manager-imei-toggle-wrap {
+  margin-top: -4px;
+}
+
+.manager-imei-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed #b59b7c;
+  background: #fffaf2;
+  color: #7a1631;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.manager-imei-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.imei-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #d9c5aa;
+  background: #fff8ec;
+  color: #39231b;
+  font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+
+.imei-chip.active {
+  background: #39231b;
+  border-color: #39231b;
+  color: #fff5e6;
+}
+
+.manager-camera {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 230px;
+  margin-top: 10px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0d0d0d;
+  border: 2px solid #d6a447;
+}
+
+.manager-camera video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.manager-camera::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 2px;
+  background: #ff2a2a;
+  box-shadow: 0 0 10px 2px rgba(255, 42, 42, 0.78);
+  pointer-events: none;
+}
+
+/* 3. TermsPage, ReviewForm, ShareJourney & IphoneBanner */
+.terms-card {
+  padding: clamp(20px, 4.5vw, 30px) !important;
+  display: grid;
+  gap: 12px;
+  color: #39231b;
+}
+
+.terms-card > .phone-continue,
+.terms-card > .phone-help {
+  width: 100%;
+  margin: 4px 0 0;
+}
+
+.terms-lang {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #d6a447;
+  background: #fff5df;
+  color: #7a1631;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.terms-list {
+  margin: 2px 0 6px;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #463025;
+}
+
+.terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff7ea;
+  border: 1px solid #ead7b7;
+  font-size: 14px;
+  font-weight: 650;
+  color: #39231b;
+  cursor: pointer;
+}
+
+.terms-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: #d22856;
+  flex-shrink: 0;
+}
+
+.manager-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #cbb69c;
+  background: #ffffff;
+  color: #2c1c14;
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
+
+.manager-input:focus {
+  outline: none;
+  border-color: #d22856;
+  box-shadow: 0 0 0 3px rgba(210, 40, 86, 0.16);
+}
+
+.review-card {
+  display: grid;
+  gap: 12px;
+  text-align: center;
+  color: #39231b;
+}
+
+.review-card label {
+  text-align: left;
+  font-size: 14px;
+  font-weight: 700;
+  color: #39231b;
+}
+
+.review-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.review-stars button {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.review-label {
+  margin: -4px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #924421;
+}
+
+.journey-gift-pill {
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff3d1, #f6dc9b);
+  border: 1px solid #d6a447;
+  color: #7a1631;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.journey-pass {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+  border: 1.5px solid #10b981;
+  color: #065f46;
+  text-align: center;
+}
+
+.journey-pass b {
+  font-size: 15px;
+}
+
+.journey-pass span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.journey-toolbar {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.journey-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #dcc7a6;
+  background: #fff8eb;
+  color: #4a2e20;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.journey-file-input {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px dashed #d6a447;
+  background: #fffaf0;
+  font-size: 13px;
+  color: #4a2e20;
+}
+
+.proof-status-pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+  justify-self: start;
+}
+
+.proof-status-pill.ok {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.proof-status-pill.bad {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.iphone-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-top: 4px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2b1820, #4a192c);
+  border: 1px solid #d6a447;
+  color: #fff6e5;
+  text-align: left;
+}
+
+.iphone-banner img {
+  width: 44px;
+  height: auto;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.iphone-banner b {
+  display: block;
+  font-size: 14px;
+  color: #f7cf75;
+}
+
+.iphone-banner span {
+  display: block;
+  font-size: 12.5px;
+  color: #f3e5d0;
+  margin-top: 2px;
+}
+
+/* 4. Linked CameraStudio Retake Selfie & Torch Controls */
+.linked-retake-selfie {
+  position: absolute;
+  left: 12px;
+  bottom: 64px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 15, 18, 0.75);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.stage-torch {
+  position: absolute;
+  top: 10px;
+  right: 48px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(15, 15, 18, 0.65);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.stage-torch.on {
+  background: #f5b942;
+  color: #17120d;
+  border-color: #f5b942;
+}

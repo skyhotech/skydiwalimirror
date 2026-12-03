@@ -49,8 +49,8 @@ export function TermsPage({
   onDone,
 }: {
   token: string;
-  /** Called with whether they pledged a video review. */
-  onDone: (videoReview: boolean) => void;
+  /** Called with whether they pledged a video review and any entered Instagram handle. */
+  onDone: (videoReview: boolean, instagramId?: string) => void;
 }) {
   const [lang, setLang] = useState<"en" | "ta">("en");
   const [accepted, setAccepted] = useState(false);
@@ -66,8 +66,9 @@ export function TermsPage({
     setBusy(true);
     setError("");
     try {
+      const cleanHandle = instagram.trim().replace(/^@/, "");
       await acceptTerms(token, video, instagram.trim());
-      onDone(video);
+      onDone(video, video ? cleanHandle : "");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

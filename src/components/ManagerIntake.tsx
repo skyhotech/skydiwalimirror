@@ -7,13 +7,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Check, ChevronDown, MessageCircle, ScanLine, Upload, X } from "lucide-react";
+import { Check, ChevronDown, Copy, MessageCircle, QrCode, ScanLine, Upload, X } from "lucide-react";
 import skyLogo from "../assets/brand/sky.webp";
 import errorSound from "../assets/rewards/error.mp3";
 import { motion, useAnimationControls } from "motion/react";
 import {
   ApiError,
   PHONE_PATTERN,
+  STUDIO_API,
   checkPurchase,
   scanInvoice,
   fetchManagerBranches,
@@ -52,9 +53,18 @@ export function ManagerIntake() {
   const [branches, setBranches] = useState<BranchOption[]>(initialBranches);
   const [error, setError] = useState("");
   const [form, setForm] = useState(EMPTY);
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(() => {
+    try {
+      return (new URLSearchParams(location.search).get("branch") ?? "").trim().toLowerCase();
+    } catch {
+      return "";
+    }
+  });
   const [branchSearch, setBranchSearch] = useState("");
   const [branchOpen, setBranchOpen] = useState(false);
+  const [imeiOptions, setImeiOptions] = useState<string[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const branchRef = useRef<HTMLDivElement>(null);
   const branch = branches.find((b) => b.slug === selectedBranch) ?? null;
   const filteredBranches = useMemo(() => {
@@ -62,14 +72,24 @@ export function ManagerIntake() {
     if (!q) return branches;
     return branches.filter((b) => b.name.toLowerCase().includes(q) || b.slug.includes(q));
   }, [branchSearch, branches]);
-  // Close dropdown on outside click
+  // Close dropdown or dialog on outside click / Escape
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (branchRef.current && !branchRef.current.contains(e.target as Node))
         setBranchOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setBranchOpen(false);
+        setBelowMinimum(false);
+      }
+    };
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", onKey);
+    };
   }, []);
   const [image, setImage] = useState<File | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -150,7 +170,10 @@ export function ManagerIntake() {
     setImage(file);
     setForm(EMPTY);
     setHasImei(false);
+    setImeiOptions([]);
     setLink("");
+    setCopied(false);
+    setShowQr(false);
     setError("");
     if (!file) return;
     setFilling(true);
@@ -160,6 +183,13 @@ export function ManagerIntake() {
       const found = extractInvoice(text);
       const phoneImeis = luhnImeis(text);
       setHasImei(phoneImeis.length > 0);
+      setImeiOptions(phoneImeis);
+      if (!selectedBranch && found.storePhones?.length) {
+        const matched = branches.find(
+          (b) => b.phone && found.storePhones!.includes(b.phone.replace(/\D/g, "").slice(-10)),
+        );
+        if (matched) setSelectedBranch(matched.slug);
+      }
       setForm({
         name: found.name ?? "",
         phone: found.phone ?? "",
@@ -255,9 +285,30 @@ export function ManagerIntake() {
   function next() {
     setForm(EMPTY);
     setImage(null);
+    setHasImei(false);
+    setImeiOptions([]);
     setLink("");
     setSent(false);
+    setCopied(false);
+    setShowQr(false);
   }
+  async function copySpinLink() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setCopied(false);
+    }
+  }
+  const spinToken = useMemo(() => {
+    if (!link) return "";
+    try {
+      return new URL(link, location.origin).searchParams.get("spin") ?? "";
+    } catch {
+      return "";
+    }
+  }, [link]);
   const input = (
     id: keyof typeof EMPTY,
     { prefix, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { prefix?: string } = {},
@@ -351,15 +402,15 @@ export function ManagerIntake() {
             <h2 id="product-heading">Product details</h2>
             <div className="manager-grid">
               {field("product", "Product details", { maxLength: 160 })}
-              {/* Phones only: shown when the invoice carries a 15-digit IMEI. */}
-              {hasImei && (
+              {/* Phones only: shown when the invoice carries a 15-digit IMEI, or toggled manually. */}
+              {hasImei ? (
                 <div className="manager-field manager-full">
                   <label htmlFor="m-imei">IMEI number</label>
                   <div className="manager-row">
                     {input("imei", {
                       maxLength: 15,
                       inputMode: "numeric",
-                      placeholder: "Type or scan",
+                      placeholder: "Type or scan 15-digit IMEI",
                       onChange: (e) => change("imei", e.target.value.replace(/\D/g, "")),
                     })}
                     <button
@@ -372,12 +423,38 @@ export function ManagerIntake() {
                       {scanning ? "Close" : "Scan"}
                     </button>
                   </div>
+                  {imeiOptions.length > 1 && (
+                    <div className="manager-imei-chips">
+                      {imeiOptions.map((code) => (
+                        <button
+                          key={code}
+                          type="button"
+                          className={`imei-chip${form.imei === code ? " active" : ""}`}
+                          onClick={() => change("imei", code)}
+                        >
+                          {code}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {scanning && (
                     <Suspense fallback={<p className="phone-help">Opening camera…</p>}>
                       <ImeiScanner onScan={onScan} />
                     </Suspense>
                   )}
                 </div>
+              ) : (
+                image && (
+                  <div className="manager-full manager-imei-toggle-wrap">
+                    <button
+                      type="button"
+                      className="manager-imei-toggle"
+                      onClick={() => setHasImei(true)}
+                    >
+                      <ScanLine size={15} aria-hidden="true" /> Phone purchase? Enter or scan IMEI
+                    </button>
+                  </div>
+                )
               )}
               {field("invoice", "Invoice number", { maxLength: 40 })}
               <div className="manager-field">
@@ -468,7 +545,7 @@ export function ManagerIntake() {
             {error}
           </p>
           {link ? (
-            <>
+            <div className="manager-link-panel">
               <button
                 type="button"
                 className="spin-button phone-continue manager-whatsapp"
@@ -477,12 +554,42 @@ export function ManagerIntake() {
                 {sent ? <Check size={18} /> : <MessageCircle size={18} />}
                 {sent ? "Send again in WhatsApp" : "Send link in WhatsApp"}
               </button>
+              <div className="manager-link-actions">
+                <button type="button" className="manager-aux-btn" onClick={() => void copySpinLink()}>
+                  {copied ? <Check size={16} /> : <Copy size={16} />}
+                  {copied ? "Copied!" : "Copy gift link"}
+                </button>
+                {spinToken && (
+                  <button
+                    type="button"
+                    className="manager-aux-btn"
+                    aria-expanded={showQr}
+                    onClick={() => {
+                      setShowQr((v) => !v);
+                      trackSent(form.phone);
+                      setSent(true);
+                    }}
+                  >
+                    <QrCode size={16} />
+                    {showQr ? "Hide counter QR" : "Show counter QR"}
+                  </button>
+                )}
+              </div>
+              {showQr && spinToken && (
+                <div className="manager-qr-box">
+                  <img
+                    src={`${STUDIO_API}/customers/link/${encodeURIComponent(spinToken)}/qr/`}
+                    alt="Customer gift spin QR code"
+                  />
+                  <span>Customer can scan this screen to spin right now</span>
+                </div>
+              )}
               {sent && (
                 <button type="button" className="text-button" onClick={next}>
                   Next customer
                 </button>
               )}
-            </>
+            </div>
           ) : (
             <button
               className="spin-button phone-continue"

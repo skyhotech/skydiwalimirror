@@ -112,6 +112,9 @@ class Branch(models.Model):
         return self.name
 
     def save(self, *args, **kwargs):
+        old_slug = None
+        if self.pk:
+            old_slug = Branch.objects.filter(pk=self.pk).values_list("slug", flat=True).first()
         if not self.slug:
             base = slugify(self.name)[:50] or "branch"
             slug, n = base, 2
@@ -119,6 +122,18 @@ class Branch(models.Model):
                 slug, n = f"{base}-{n}", n + 1
             self.slug = slug
         super().save(*args, **kwargs)
+        from django.core.cache import cache
+        keys = ["manager_branches", f"branch_public:{self.slug}"]
+        if old_slug and old_slug != self.slug:
+            keys.append(f"branch_public:{old_slug}")
+        cache.delete_many(keys)
+
+    def delete(self, *args, **kwargs):
+        slug = self.slug
+        res = super().delete(*args, **kwargs)
+        from django.core.cache import cache
+        cache.delete_many(["manager_branches", f"branch_public:{slug}"])
+        return res
 
 
 class SpinItem(models.Model):

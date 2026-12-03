@@ -8,7 +8,7 @@ import { ShareJourney } from "./ShareJourney";
 import {
   openCustomerLink, retrievePoster, saveLinkedPoster, spinLinkedPrize,
 } from "../lib/customerJourney";
-import { getReward, setLinkedRewards, type Reward } from "../lib/rewards";
+import { getReward, preloadRewards, setLinkedRewards, type Reward } from "../lib/rewards";
 import { MEDIA_ORIGIN } from "../lib/backend";
 import { initializePhotoStorage } from "../lib/persistence";
 import { useStudio } from "../lib/store";
@@ -29,6 +29,7 @@ export default function CustomerJourney({ token }: { token: string }) {
   const selfie = useStudio((state) => state.selfie);
   const template = useStudio((state) => state.template);
   const step = useStudio((state) => state.step);
+  const studioReward = useStudio((state) => state.reward);
 
   const retries = useRef(0);
   useEffect(() => {
@@ -49,6 +50,7 @@ export default function CustomerJourney({ token }: { token: string }) {
       }));
       setLinkedRewards(available);
       setRewards(available);
+      preloadRewards();
       const store = useStudio.getState();
       if (!store.savedPoster)
         store.products.forEach((photo) => store.removeProduct(photo.id));
@@ -113,18 +115,59 @@ export default function CustomerJourney({ token }: { token: string }) {
     );
   }
 
+  const currentRewardId = studioReward || link?.reward || null;
+  const currentRewardLabel = currentRewardId
+    ? rewards.find((r) => r.id === currentRewardId)?.label || getReward(currentRewardId)?.label || currentRewardId.replace(/-/g, " ")
+    : undefined;
+
   if (posted)
-    return panel(<ShareJourney token={token} poster={posted} handle={link.instagram_id} profileSaved={link.instagram_profile_saved} />);
+    return panel(
+      <ShareJourney
+        token={token}
+        poster={posted}
+        handle={link.instagram_id}
+        profileSaved={link.instagram_profile_saved}
+        customerName={link.name}
+        branchName={link.branch_name}
+        rewardLabel={currentRewardLabel}
+        proofStatus={link.proofs}
+        giftClaimed={link.gift_claimed}
+        onRetake={() => {
+          useStudio.setState({ savedPoster: null, step: "selfie" });
+          setPosted(null);
+          setPhase("mirror");
+        }}
+      />,
+    );
   if (phase === "terms")
-    return panel(<TermsPage token={token} onDone={() => setPhase(link.reward ? "review" : "spin")} />);
+    return panel(
+      <TermsPage
+        token={token}
+        onDone={(videoReview, igHandle) => {
+          if (igHandle) {
+            setLink((prev) => (prev ? { ...prev, instagram_id: igHandle, video_review: videoReview } : prev));
+          }
+          setPhase(link.reward ? "review" : "spin");
+        }}
+      />,
+    );
   if (phase === "spin")
     return panel(rewards.length ? (
       <SpinWheel rewards={rewards} getPrize={() => spinLinkedPrize(token)} onClaim={(reward) => {
         useStudio.getState().setReward(reward.id);
+        setLink((prev) => (prev ? { ...prev, reward: reward.id } : prev));
         setPhase("review");
       }} />
     ) : <section className="phone-card"><p role="alert">No gifts are available right now. Please ask SKY staff.</p></section>);
-  if (phase === "review") return panel(<ReviewForm token={token} onDone={() => setPhase("mirror")} />);
+  if (phase === "review")
+    return panel(
+      <ReviewForm
+        token={token}
+        customerName={link.name}
+        rewardLabel={currentRewardLabel}
+        onDone={() => setPhase("mirror")}
+      />,
+    );
   return (
     <main id="main" className="mobile-studio">
       <Suspense fallback={<div className="loading">Opening camera…</div>}>

@@ -12,7 +12,7 @@ const wickPositions = [
 export function VilakkuLamp() {
   return (
     <div className="vilakku-wrap" aria-hidden="true">
-      <img src={lamps} alt="" width={640} height={330} />
+      <img src={lamps} alt="" width={640} height={330} fetchPriority="high" decoding="async" />
       {wickPositions.map(([left, top], index) => (
         <span
           key={left}

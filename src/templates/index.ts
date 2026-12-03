@@ -55,7 +55,7 @@ export const templates: Template[] = [
     heading: { x: 0, y: 0 },
     animation: "quiet",
     fit: "cover",
-    artwork: "frames/0.jpeg",
+    artwork: "frames/0.webp",
   },
   {
     id: "golden",
@@ -73,7 +73,7 @@ export const templates: Template[] = [
     heading: { x: 0, y: 0 },
     animation: "quiet",
     fit: "cover",
-    artwork: "frames/2.jpeg",
+    artwork: "frames/2.webp",
   },
   {
     id: "celebration",
@@ -91,7 +91,7 @@ export const templates: Template[] = [
     heading: { x: 0, y: 0 },
     animation: "quiet",
     fit: "cover",
-    artwork: "frames/1.jpeg",
+    artwork: "frames/1.webp",
   },
 ];
 // Built-in themes are the offline fallback; the backend replaces them live.

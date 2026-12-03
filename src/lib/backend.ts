@@ -413,8 +413,10 @@ export async function fetchManagerBranches() {
 }
 
 const UPLOAD_SIDE = 2600;
-async function shrinkPhoto(file: File): Promise<Blob> {
-  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || file.size < 1_500_000) return file;
+export async function shrinkPhoto(file: File | Blob): Promise<Blob> {
+  const mime = file.type || "";
+  const fileName = file instanceof File ? file.name : "";
+  if (mime === "application/pdf" || /\.pdf$/i.test(fileName) || file.size < 1_500_000) return file;
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, UPLOAD_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -424,7 +426,7 @@ async function shrinkPhoto(file: File): Promise<Blob> {
     c.getContext("2d")!.drawImage(bitmap, 0, 0, c.width, c.height);
     bitmap.close();
     return await new Promise<Blob>((resolve) =>
-      c.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.92),
+      c.toBlob((b) => resolve(b ?? file), "image/jpeg", 0.9),
     );
   } catch {
     return file;

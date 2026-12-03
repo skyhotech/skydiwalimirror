@@ -1,5 +1,15 @@
-import { ApiError, ERRORS, MEDIA_ORIGIN, STUDIO_API, postJson } from "./backend";
+import { ApiError, API_ORIGIN, ERRORS, MEDIA_ORIGIN, STUDIO_API, postJson, shrinkPhoto } from "./backend";
 import type { Reward } from "./rewards";
+
+export type ProofProgress = {
+  instagram_post?: boolean;
+  instagram_follow?: string;
+  whatsapp_status?: string;
+  instagram_screenshot?: string;
+  more_screenshot?: string;
+  google_review_opened?: boolean;
+  ready?: boolean;
+};
 
 type Link = {
   name: string;
@@ -9,7 +19,12 @@ type Link = {
   next: "terms" | "spin" | "review" | "mirror" | "share";
   instagram_id: string;
   instagram_profile_saved?: boolean;
+  video_review?: boolean;
   poster: string | null;
+  branch_name?: string;
+  bill_value?: string | null;
+  proofs?: ProofProgress;
+  gift_claimed?: boolean;
 };
 
 export async function openCustomerLink(token: string): Promise<Link> {
@@ -48,15 +63,18 @@ export async function retrievePoster(path: string, token: string) {
   return response.blob();
 }
 
-export function saveLinkedPoster(token: string, phone: string, session: string, mirror: string, poster: Blob, selfie: Blob) {
+export async function saveLinkedPoster(token: string, phone: string, session: string, mirror: string, poster: Blob, selfie: Blob) {
+  const [compactPoster, compactSelfie] = await Promise.all([shrinkPhoto(poster), shrinkPhoto(selfie)]);
   const body = new FormData();
   body.append("token", token);
   body.append("phone", phone);
   body.append("session", session);
   body.append("mirror", mirror);
-  body.append("poster", poster, "poster.jpg");
-  body.append("selfie", selfie, "selfie.jpg");
-  return postJson("/customers/", body, STUDIO_API);
+  body.append("poster", compactPoster, "poster.jpg");
+  body.append("selfie", compactSelfie, "selfie.jpg");
+  const totalBytes = compactPoster.size + compactSelfie.size;
+  const endpoint = totalBytes > 3_800_000 && API_ORIGIN ? `${API_ORIGIN}/api` : STUDIO_API;
+  return postJson("/customers/", body, endpoint);
 }
 
 export const saveInstagramProfile = (token: string, handle: string) =>
@@ -67,9 +85,11 @@ export const recordShareEvent = (token: string, kind: string) =>
 
 export type ShareProof = "whatsapp" | "more" | "instagram";
 
-export function submitShareProof(token: string, platform: ShareProof, file: File) {
+export async function submitShareProof(token: string, platform: ShareProof, file: File) {
+  const compact = await shrinkPhoto(file);
   const body = new FormData();
   body.append("token", token);
-  body.append("screenshot", file);
-  return postJson(`/customers/${platform}-proof/`, body, STUDIO_API);
+  body.append("screenshot", compact, compact === file ? file.name : "screenshot.jpg");
+  const endpoint = compact.size > 3_800_000 && API_ORIGIN ? `${API_ORIGIN}/api` : STUDIO_API;
+  return postJson(`/customers/${platform}-proof/`, body, endpoint);
 }

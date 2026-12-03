@@ -947,3 +947,129 @@ class BackupDownloadTests(TransactionTestCase):
             self.assertEqual(manifest["media_files"], 1)
         # The lock is released, so a second backup can start.
         self.assertEqual(self.client.get("/api/admin/backup-full.tar").status_code, 200)
+
+
+
+@override_settings(MEDIA_ROOT=MEDIA, STUDIO_URL="https://studio.example")
+class AdminRedesignFeatureTests(TestCase):
+    """Tests for the redesigned Command Center dashboard and newly added admin/counter endpoints."""
+
+    def setUp(self):
+        cache.clear()
+        patcher = patch.object(RepeatThrottle, "get_rate", lambda self: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.staff = User.objects.create_user("commander@sky.in", password="x", is_staff=True)
+        self.branch = Branch.objects.create(name="Vellore Main", slug="vellore-main", phone="9876543210")
+
+    def test_dashboard_and_login_render_redesigned_views(self):
+        login_res = self.client.get("/sky/mirror/admin/login/")
+        self.assertEqual(login_res.status_code, 200)
+        self.assertContains(login_res, "Command Center")
+        self.assertContains(login_res, "toggle-password")
+
+        self.client.force_login(self.staff)
+        dash_res = self.client.get("/sky/mirror/admin/")
+        self.assertEqual(dash_res.status_code, 200)
+        for view_id in (
+            "view-dashboard", "view-analytics", "view-customers", "view-verifications",
+            "view-rejections", "view-reviews", "view-journey", "view-branches",
+            "view-mirrors", "view-spin-items", "view-diagnostics", "view-server",
+            "cmd-dialog",
+        ):
+            self.assertContains(dash_res, view_id)
+
+    def test_customer_edit_gift_claim_regenerate_bulk_and_qr(self):
+        c = Customer.objects.create(
+            session="s-crm", phone="9845012345", name="Old Name",
+            branch=self.branch, branch_name=self.branch.name,
+            reward="smart-watch", bill_value="19999.00", spin_token="tok_initial_123",
+        )
+        # Counter QR works for valid token and 404s for unknown token
+        qr = self.client.get("/api/customers/link/tok_initial_123/qr/")
+        self.assertEqual(qr.status_code, 200)
+        self.assertEqual(qr["Content-Type"], "image/png")
+        self.assertEqual(self.client.get("/api/customers/link/unknown_tok/qr/").status_code, 404)
+
+        self.client.force_login(self.staff)
+        # Edit customer & add staff note
+        patched = self.client.patch(
+            f"/api/admin/customers/{c.pk}/",
+            {"name": "Asha Kumar", "instagram_id": "@asha.k", "admin_note": "Checked physical bill"},
+            content_type="application/json",
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.json()["name"], "Asha Kumar")
+        self.assertEqual(patched.json()["instagram_id"], "asha.k")
+        self.assertEqual(patched.json()["admin_notes"][0]["text"], "Checked physical bill")
+
+        # Claim gift & verify summary
+        claim = self.client.post(f"/api/admin/customers/{c.pk}/claim-gift/", {"claimed": True}, content_type="application/json")
+        self.assertEqual(claim.status_code, 200)
+        self.assertTrue(claim.json()["gift_claimed"])
+
+        listed = self.client.get("/api/admin/customers/?claimed=1").json()
+        self.assertEqual(listed["count"], 1)
+        self.assertEqual(listed["summary"]["gifts_claimed"], 1)
+        self.assertEqual(listed["summary"]["total_sales"], 19999.0)
+
+        # Regenerate link rotates token
+        regen = self.client.post(f"/api/admin/customers/{c.pk}/regenerate-link/")
+        self.assertEqual(regen.status_code, 200)
+        c.refresh_from_db()
+        self.assertNotEqual(c.spin_token, "tok_initial_123")
+
+        # Bulk unclaim
+        bulk = self.client.post(
+            "/api/admin/customers/bulk/",
+            {"ids": [c.pk], "action": "unclaim_gift"},
+            content_type="application/json",
+        )
+        self.assertEqual(bulk.json()["affected"], 1)
+        self.assertEqual(self.client.get("/api/admin/customers/?claimed=1").json()["count"], 0)
+
+    def test_verifications_analytics_activity_and_mirror_duplicate(self):
+        c = Customer.objects.create(
+            session="s-ver", phone="9845098765", name="Priya",
+            branch=self.branch, branch_name=self.branch.name,
+            reward="neckband", bill_value="15000.00", spin_token="tok_ver_1",
+            rating=5, review="Awesome store!",
+        )
+        self.client.post("/api/customers/instagram-proof/", {"token": "tok_ver_1", "screenshot": jpeg("ig.jpg")})
+        self.client.post("/api/customers/more-proof/", {"token": "tok_ver_1", "screenshot": jpeg("more.jpg")})
+        self.client.post("/api/client-error/", {"where": "Camera", "message": "OverconstrainedError"}, content_type="application/json")
+
+        self.client.force_login(self.staff)
+        ver = self.client.get("/api/admin/verifications/?status=pending").json()
+        self.assertEqual(ver["count"], 1)
+        self.assertEqual(ver["counts"]["pending"], 1)
+
+        self.assertEqual(
+            self.client.post(f"/api/admin/customers/{c.pk}/instagram-verify/", {"verified": True}, content_type="application/json").status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(f"/api/admin/customers/{c.pk}/more-verify/", {"verified": True}, content_type="application/json").status_code,
+            200,
+        )
+        self.assertEqual(self.client.get("/api/admin/verifications/?status=pending").json()["count"], 0)
+
+        # Analytics endpoint
+        an = self.client.get("/api/admin/analytics/").json()
+        self.assertEqual(len(an["daily"]), 30)
+        self.assertEqual(len(an["hours"]), 24)
+        self.assertEqual(an["ratings"]["5"], 1)
+
+        # Activity & diagnostics clear
+        act = self.client.get("/api/admin/activity/").json()
+        self.assertEqual(len(act["client_errors"]), 1)
+        cleared = self.client.post("/api/admin/diagnostics/clear/", {}, content_type="application/json").json()
+        self.assertEqual(cleared["cleared"], 1)
+        self.assertEqual(len(self.client.get("/api/admin/activity/").json()["client_errors"]), 0)
+
+        # Mirror duplicate
+        m = Mirror.objects.create(name="Golden Glow", artwork=jpeg("frame.jpg"))
+        dup = self.client.post(f"/api/admin/mirrors/{m.pk}/duplicate/")
+        self.assertEqual(dup.status_code, 201)
+        self.assertFalse(dup.json()["is_active"])
+        self.assertIn("(Copy)", dup.json()["name"])
