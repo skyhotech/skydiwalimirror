@@ -249,7 +249,7 @@
     .bdetail:not([hidden]) { inset: 0; border-radius: 0; padding: 0 12px 20px; }
     .b-hero { height: 160px; margin: 0 -12px 12px; font-size: 21px; }
     .cust.pro .acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    dialog { width: calc(100% - 16px) !important; max-height: 90dvh; padding: 14px !important; }
+    dialog:not(.customer-detail) { width: calc(100% - 16px) !important; max-height: 90dvh; padding: 14px !important; }
     dialog table { display: block; overflow-x: auto; }
   }
   button.busy { opacity: .6; pointer-events: none; }
@@ -340,6 +340,63 @@
   .customer-journey { margin:8px 0 16px; padding-inline-start:24px; }
   .customer-journey li { padding-block:5px; }
   .customer-journey time { display:block; color:var(--muted); font-size:12px; }
+  .customer-detail {
+    width: min(960px, calc(100% - 32px)); max-width: none;
+    max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 18px; color: var(--ink); background: var(--bg);
+    box-shadow: 0 24px 80px #17120d55;
+  }
+  .customer-detail::backdrop { background: rgb(23 18 13 / 65%); }
+  .customer-detail-header {
+    position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between;
+    align-items: flex-start; gap: 16px; padding: 20px 24px; color: #fff8ec;
+    background: var(--side);
+  }
+  .customer-detail-header h2 { margin: 0; font-size: clamp(19px, 4vw, 26px); overflow-wrap: anywhere; }
+  .customer-detail-header p { margin: 4px 0 0; color: var(--side-ink); font-size: 14px; }
+  .customer-detail-header button { flex: none; min-height: 44px; }
+  .customer-detail-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px; padding: 18px 24px 24px; align-items: start;
+  }
+  .customer-detail-card { padding: 16px; min-width: 0; }
+  .customer-detail-card h3 { margin: 0 0 12px; font-size: 16px; }
+  .customer-detail-card .hint { margin: 0; }
+  .customer-detail-amount { margin: 0 0 14px; font-size: 26px; font-weight: 750; }
+  .customer-detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+  .customer-detail-facts dt { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .customer-detail-facts dd { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .customer-detail-facts .wide { grid-column: 1 / -1; }
+  .customer-detail-invoice .row { justify-content: space-between; }
+  .customer-detail-invoice h3 { margin: 0; overflow-wrap: anywhere; }
+  .customer-detail-invoice .hint { margin-top: 12px; }
+  .customer-detail-preview {
+    display: block; margin-top: 12px; padding: 8px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg);
+  }
+  .customer-detail-preview img { display: block; width: 100%; height: 200px; object-fit: contain; }
+  .customer-detail .customer-journey {
+    list-style: none; margin: 4px 0 0 5px; padding: 0 0 0 16px;
+    border-left: 1px solid var(--line);
+  }
+  .customer-detail .customer-journey li { position: relative; padding: 0 0 12px; font-size: 14px; }
+  .customer-detail .customer-journey li:last-child { padding-bottom: 0; }
+  .customer-detail .customer-journey li::before {
+    content: ""; position: absolute; left: -21px; top: 5px; width: 9px; height: 9px;
+    border-radius: 50%; background: var(--gold);
+  }
+  .customer-detail .customer-journey time { margin-top: 2px; }
+  .customer-detail-media { display: flex; flex-wrap: wrap; gap: 10px; }
+  .customer-detail-media img { display: block; width: 92px; height: 128px; object-fit: cover; border-radius: 8px; }
+  .customer-detail-card ul { margin: 12px 0 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+  .customer-detail-source { grid-column: 1 / -1; }
+  .customer-detail-source summary { cursor: pointer; font-weight: 650; }
+  .customer-detail-source pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+  @media (max-width: 640px) {
+    .customer-detail { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+    .customer-detail-header { padding: 14px; }
+    .customer-detail-body { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -1540,20 +1597,80 @@
   }
   async function customerDetail(id) {
     const c = await api(`customers/${id}/`);
-    const row = (k, v) => `<tr><th style="text-align:left;padding:4px 12px 4px 0">${k}</th><td>${esc(v ?? "—")}</td></tr>`;
-    const pics = [["Selfie", c.selfie], ["Poster", c.poster]].filter((p) => p[1]);
+    const fact = (label, value, wide = false) =>
+      `<div${wide ? ' class="wide"' : ""}><dt>${label}</dt><dd>${esc(value === "" || value == null ? "—" : value)}</dd></div>`;
+    const pics = [["Selfie", c.selfie], ["Poster", c.poster]].filter(([, url]) => url);
+    const bill = c.bill_value == null || c.bill_value === "" ? "—" :
+      Number(c.bill_value).toLocaleString("en-IN", { style: "currency", currency: "INR" });
+    const rewardChecks = c.progress
+      ? `Post link ${c.progress.instagram_post ? "✓" : "✕"} · Follow ${c.progress.instagram_follow || "✕"} · WhatsApp ${c.progress.whatsapp_status || "✕"} · Google review ${c.progress.google_review_opened ? "opened" : "—"}${c.progress.ready ? " · Gift ready" : ""}`
+      : "";
     const d = document.createElement("dialog");
-    d.style.cssText = "max-width:640px;width:calc(100% - 32px);border:0;border-radius:12px";
-    d.innerHTML = `<div class="toolbar"><b>${esc(c.name || c.phone)}</b><button class="btn">Close</button></div>
-      <section aria-label="Invoice" style="margin:0 0 16px">
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap"><b>Invoice${c.invoice_number ? " " + esc(c.invoice_number) : ""}</b>${customerInvoiceLink(c)}</div>
-        ${c.invoice_image ? `<a href="/api/admin/customers/${encodeURIComponent(c.id)}/invoice-pdf/" target="_blank" rel="noopener" aria-label="Open invoice PDF"><img src="${esc(c.invoice_image)}" alt="Invoice preview" style="display:block;max-width:100%;max-height:240px;margin-top:8px;border-radius:8px"></a>` : `<p class="hint">No invoice file saved for this customer.</p>`}
-      </section>
-      <table>${row("Phone", c.phone)}${row("Mail", c.email)}${row("Branch", c.branch_name)}${row("Product", c.product_details)}${row("IMEI", c.imei)}${row("Invoice no.", c.invoice_number)}${row("Bill value", c.bill_value)}${row("Reward", c.reward)}${row("Rating", c.rating ? c.rating + " / 5" : "")}${row("Terms accepted", c.terms_accepted_at ? new Date(c.terms_accepted_at).toLocaleString() : "Not yet")}${row("Video review", c.video_review ? "Yes, will make one" : "No")}${row("Instagram", c.instagram_id ? "@" + c.instagram_id : "")}${row("Reward checks", c.progress ? `Post link ${c.progress.instagram_post ? "✓" : "✕"} · Follow ${c.progress.instagram_follow || "✕"} · WhatsApp ${c.progress.whatsapp_status || "✕"} · Google review ${c.progress.google_review_opened ? "opened" : "—"}${c.progress.ready ? " → 🎁 ready" : ""}` : "")}${row("Facebook", c.facebook_profile)}${row("Review", c.review)}${row("Mirror", c.mirror_name)}${row("Photo sharpness", c.blur_score)}${row("Link", c.link)}${row("Link version", c.link_version)}</table>
-      <div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0">${pics.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${n}" style="height:160px;border-radius:8px"></a>`).join("")}</div>
-      ${c.posts && c.posts.length ? `<b>Posts (proof submitted)</b><ul>${c.posts.map((p) => `<li>${esc(p.platform)}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a></li>`).join("")}</ul>` : ""}
-      <b>Journey</b>${journeyTrack(c.events)}
-      <details><summary>Text read from invoice</summary><pre style="white-space:pre-wrap">${esc(c.ocr_text)}</pre></details>`;
+    d.className = "customer-detail";
+    d.setAttribute("aria-labelledby", "customer-detail-title");
+    d.innerHTML = `
+      <header class="customer-detail-header">
+        <div>
+          <h2 id="customer-detail-title">${esc(c.name || c.phone || "Customer")}</h2>
+          ${c.phone ? `<p>${esc(c.phone)}</p>` : ""}
+        </div>
+        <button type="button" autofocus>Close</button>
+      </header>
+      <div class="customer-detail-body">
+        <section class="card customer-detail-card">
+          <h3>Purchase details</h3>
+          <p class="customer-detail-amount" aria-label="Bill value">${esc(bill)}</p>
+          <dl class="customer-detail-facts">
+            ${fact("Product", c.product_details, true)}
+            ${fact("Invoice number", c.invoice_number)}
+            ${fact("Branch", c.branch_name)}
+            ${fact("IMEI", c.imei)}
+            ${fact("Mail ID", c.email)}
+          </dl>
+        </section>
+        <section class="card customer-detail-card customer-detail-invoice">
+          <div class="row"><h3>Invoice</h3>${customerInvoiceLink(c)}</div>
+          ${c.invoice_image
+            ? `<a class="customer-detail-preview" href="/api/admin/customers/${encodeURIComponent(c.id)}/invoice-pdf/" target="_blank" rel="noopener" aria-label="Open invoice PDF"><img src="${esc(c.invoice_image)}" alt="Invoice preview"></a>`
+            : `<p class="hint">No invoice file saved for this customer.</p>`}
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Journey</h3>
+          ${journeyTrack(c.events ?? [])}
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Reward and feedback</h3>
+          <dl class="customer-detail-facts">
+            ${fact("Reward", c.reward)}
+            ${fact("Rating", c.rating ? c.rating + " / 5" : "")}
+            ${fact("Terms accepted", c.terms_accepted_at ? journeyDate.format(new Date(c.terms_accepted_at)) : "Not yet")}
+            ${fact("Video review", c.video_review ? "Yes, will make one" : "No")}
+            ${fact("Instagram", c.instagram_id ? "@" + c.instagram_id : "")}
+            ${fact("Facebook", c.facebook_profile)}
+            ${fact("Reward checks", rewardChecks, true)}
+            ${fact("Review", c.review, true)}
+          </dl>
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Studio and customer link</h3>
+          <dl class="customer-detail-facts">
+            ${fact("Mirror", c.mirror_name)}
+            ${fact("Photo sharpness", c.blur_score)}
+            ${fact("Link", c.link, true)}
+            ${fact("Link version", c.link_version)}
+          </dl>
+        </section>
+        ${pics.length || c.posts?.length ? `
+          <section class="card customer-detail-card">
+            <h3>Photos and submitted posts</h3>
+            ${pics.length ? `<div class="customer-detail-media">${pics.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${name}" loading="lazy"></a>`).join("")}</div>` : ""}
+            ${c.posts?.length ? `<ul>${c.posts.map((post) => `<li>${esc(post.platform)}: <a href="${esc(post.url)}" target="_blank" rel="noopener">${esc(post.url)}</a></li>`).join("")}</ul>` : ""}
+          </section>` : ""}
+        <details class="card customer-detail-card customer-detail-source">
+          <summary>Text read from invoice</summary>
+          ${c.ocr_text ? `<pre>${esc(c.ocr_text)}</pre>` : `<p>No invoice text saved.</p>`}
+        </details>
+      </div>`;
     $("button", d).addEventListener("click", () => d.close());
     d.addEventListener("close", () => d.remove());
     document.body.appendChild(d);
