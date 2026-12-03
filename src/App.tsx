@@ -69,7 +69,7 @@ function LegacyStudio() {
   if (!IS_CUSTOMER)
     return (
       <MotionConfig reducedMotion="user">
-        <main id="main" className="mobile-studio">
+        <main id="main" className="mobile-studio manager-studio">
           <Suspense fallback={<div className="loading">Loading staff portal…</div>}>
             <ManagerIntake />
           </Suspense>

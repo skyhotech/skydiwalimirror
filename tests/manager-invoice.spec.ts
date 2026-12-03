@@ -21,7 +21,7 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
     "Grand Total 24,999.00",
   ];
   await page.route("**/api/manager/branches/", (route) => route.fulfill({
-    json: [],
+    json: [{ slug: "ranipet", name: "Ranipet" }],
   }));
   await page.route("**/api/manager/scan/", (route) => {
     expect(route.request().postData()).toContain('filename="counter-21003.pdf"');
@@ -32,7 +32,7 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
   await page.route("**/api/manager/check/", async (route) => {
     const body = route.request().postData() ?? "";
     expect(body).toContain("invoice-scan-token");
-    expect(body).not.toContain('name="branch"');
+    expect(body).toMatch(/name="branch"\r\n\r\nranipet\r\n/);
     expect(body).toMatch(/name="bill_value"\r\n\r\n50000\r\n/);
     return route.fulfill({ json: { link: "https://studio.example/?spin=test" } });
   });
@@ -42,14 +42,13 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
   await expect(page.locator(".vilakku-flame")).toHaveCount(5);
   const lamp = page.locator(".vilakku-wrap img");
   await expect.poll(() => lamp.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-  const fieldStyles = await page.locator(".manager-card > .phone-field").evaluateAll((fields) =>
-    fields.map((field) => {
-      const style = getComputedStyle(field);
-      return [style.height, style.borderColor, style.borderRadius, style.backgroundColor];
-    }),
-  );
-  expect(fieldStyles).toHaveLength(7);
-  expect(fieldStyles.every((style) => JSON.stringify(style) === JSON.stringify(fieldStyles[0]))).toBe(true);
+  await expect(page.getByRole("heading", { name: "Product details" })).toBeVisible();
+  await expect(page.getByText("No file chosen")).toBeVisible();
+  const form = page.locator(".manager-card");
+  await expect.poll(() => form.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= window.innerWidth;
+  })).toBe(true);
   const upload = page.getByLabel("Invoice PDF");
   await upload.focus();
   await expect(upload).toBeFocused();
@@ -59,10 +58,12 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
   await expect(page.getByLabel("Customer name")).toHaveValue("Asha Example");
   await expect(page.getByLabel("Customer contact number")).toHaveValue("9845011111");
   await expect(page.getByLabel("Mail ID (optional)")).toHaveValue("asha@example.test");
-  await expect(page.getByLabel("Product details")).toHaveValue("SKY TV");
+  await expect(page.getByRole("textbox", { name: "Product details" })).toHaveValue("SKY TV");
   await expect(page.getByLabel("Invoice number")).toHaveValue("SI2627RPT12261");
   await expect(page.getByLabel("Bill value (₹)")).toHaveValue("24999");
-  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("counter-21003.pdf");
+  await page.getByRole("button", { name: "Branch Select branch" }).click();
+  await page.getByRole("button", { name: "SKY Ranipet" }).click();
 
   await page.getByLabel("Mail ID (optional)").fill("invalid-email");
   await page.getByRole("button", { name: "Check", exact: true }).click();

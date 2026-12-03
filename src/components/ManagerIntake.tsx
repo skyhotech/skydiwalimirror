@@ -3,10 +3,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import { Check, MessageCircle, ScanLine, Upload, X } from "lucide-react";
+import { Check, ChevronDown, MessageCircle, ScanLine, Upload, X } from "lucide-react";
 import skyLogo from "../assets/brand/sky.webp";
 import errorSound from "../assets/rewards/error.mp3";
 import { motion, useAnimationControls } from "motion/react";
@@ -51,11 +52,25 @@ export function ManagerIntake() {
   const [branches, setBranches] = useState<BranchOption[]>(initialBranches);
   const [error, setError] = useState("");
   const [form, setForm] = useState(EMPTY);
-  const [storePhones, setStorePhones] = useState<string[]>([]);
-  const issuingStores = branches.filter((store) =>
-    store.phone && storePhones.includes(store.phone.replace(/\D/g, "").slice(-10)),
-  );
-  const branch = issuingStores.length === 1 ? issuingStores[0] : null;
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const [branchSearch, setBranchSearch] = useState("");
+  const [branchOpen, setBranchOpen] = useState(false);
+  const branchRef = useRef<HTMLDivElement>(null);
+  const branch = branches.find((b) => b.slug === selectedBranch) ?? null;
+  const filteredBranches = useMemo(() => {
+    const q = branchSearch.trim().toLowerCase();
+    if (!q) return branches;
+    return branches.filter((b) => b.name.toLowerCase().includes(q) || b.slug.includes(q));
+  }, [branchSearch, branches]);
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (branchRef.current && !branchRef.current.contains(e.target as Node))
+        setBranchOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
   const [image, setImage] = useState<File | null>(null);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -135,7 +150,6 @@ export function ManagerIntake() {
     setImage(file);
     setForm(EMPTY);
     setHasImei(false);
-    setStorePhones([]);
     setLink("");
     setError("");
     if (!file) return;
@@ -155,7 +169,6 @@ export function ManagerIntake() {
         invoice: found.invoice ?? "",
         bill: found.bill ?? "",
       });
-      setStorePhones(found.storePhones);
     } catch (e) {
       if (current !== selection.current) return;
       scan.current = null;
@@ -172,6 +185,7 @@ export function ManagerIntake() {
     if (!form.product.trim()) return "Enter the product details.";
     if (form.imei && !imeiValid(form.imei)) return "This IMEI number is not valid.";
     if (!form.invoice.trim()) return "Enter the invoice number.";
+    if (!selectedBranch) return "Select the branch.";
     if (!(Number(form.bill) >= 1)) return "Enter the bill value.";
     if (!image) return "Upload the invoice PDF or image.";
     if (!image.type.startsWith("image/") && image.type !== "application/pdf" && !/\.pdf$/i.test(image.name))
@@ -206,7 +220,7 @@ export function ManagerIntake() {
       body.append("imei", form.imei);
       body.append("invoice_number", form.invoice.trim());
       body.append("bill_value", form.bill);
-      if (branch) body.append("branch", branch.slug);
+      if (selectedBranch) body.append("branch", selectedBranch);
       body.append("scan", scanId);
       body.append("blur_score", String(Math.round(sharpness)));
       const res = await checkPurchase(body);
@@ -240,7 +254,6 @@ export function ManagerIntake() {
   }
   function next() {
     setForm(EMPTY);
-    setStorePhones([]);
     setImage(null);
     setLink("");
     setSent(false);
@@ -264,10 +277,10 @@ export function ManagerIntake() {
     label: string,
     props?: Parameters<typeof input>[1],
   ) => (
-    <>
+    <div className={id === "product" ? "manager-field manager-full" : "manager-field"}>
       <label htmlFor={`m-${id}`}>{label}</label>
       {input(id, props)}
-    </>
+    </div>
   );
   return (
     <Festive>
@@ -303,7 +316,7 @@ export function ManagerIntake() {
           </motion.div>
         </div>
       )}
-      <motion.div animate={shake} className="phone-shake">
+      <motion.div animate={shake} className="phone-shake manager-shell">
         <motion.form
           className="phone-card manager-card"
           onSubmit={(e) => void check(e)}
@@ -311,84 +324,146 @@ export function ManagerIntake() {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           noValidate
         >
-          <div className="phone-logo">
-            <img src={skyLogo} alt="SKY Mobile & Electronics" />
-          </div>
-          <VilakkuLamp />
-          <h1 className="phone-title">Customer details</h1>
-          {field("name", "Customer name", { maxLength: 80, autoComplete: "off" })}
-          {field("phone", "Customer contact number", {
-            prefix: "+91",
-            type: "tel",
-            inputMode: "numeric",
-            maxLength: 10,
-            onChange: (e) => change("phone", e.target.value.replace(/\D/g, "").slice(0, 10)),
-          })}
-          {field("email", "Mail ID (optional)", {
-            type: "email",
-            inputMode: "email",
-            autoComplete: "off",
-          })}
-          {field("product", "Product details", { maxLength: 160 })}
-          {/* Phones only: shown when the invoice carries a 15-digit IMEI. */}
-          {hasImei && (
-            <>
-            <label htmlFor="m-imei">IMEI number</label>
-            <div className="manager-row">
-              {input("imei", {
-                maxLength: 15,
+          <header className="manager-header">
+            <img className="manager-logo" src={skyLogo} alt="SKY Mobile & Electronics" />
+            <h1>Register a purchase</h1>
+            <VilakkuLamp />
+          </header>
+          <section className="manager-section" aria-labelledby="customer-heading">
+            <h2 id="customer-heading">Customer details</h2>
+            <div className="manager-grid">
+              {field("name", "Customer name", { maxLength: 80, autoComplete: "off" })}
+              {field("phone", "Customer contact number", {
+                prefix: "+91",
+                type: "tel",
                 inputMode: "numeric",
-                placeholder: "Type or scan",
-                onChange: (e) => change("imei", e.target.value.replace(/\D/g, "")),
+                maxLength: 10,
+                onChange: (e) => change("phone", e.target.value.replace(/\D/g, "").slice(0, 10)),
               })}
-              <button
-                type="button"
-                className="manager-scan"
-                aria-expanded={scanning}
-                onClick={() => setScanning((v) => !v)}
-              >
-                {scanning ? <X size={18} /> : <ScanLine size={18} />}
-                {scanning ? "Close" : "Scan"}
-              </button>
+              {field("email", "Mail ID (optional)", {
+                type: "email",
+                inputMode: "email",
+                autoComplete: "off",
+              })}
             </div>
-            {scanning && (
-              <Suspense fallback={<p className="phone-help">Opening camera…</p>}>
-                <ImeiScanner onScan={onScan} />
-              </Suspense>
-            )}
-            </>
-          )}
-          {field("invoice", "Invoice number", { maxLength: 40 })}
-          {field("bill", "Bill value (₹)", {
-            prefix: "₹",
-            type: "number",
-            inputMode: "decimal",
-            min: 1,
-            step: "0.01",
-          })}
-          <label htmlFor="m-image">Invoice PDF</label>
-          <div className="phone-field manager-file">
-            <span aria-hidden="true"><Upload size={18} /></span>
-            <span>Upload image / PDF</span>
-            <input
-              id="m-image"
-              type="file"
-              accept="application/pdf,.pdf,image/*"
-              disabled={busy}
-              aria-describedby={image ? "m-image-status" : undefined}
-              onChange={(e) => {
-                if (e.target.files?.[0]) void pick(e.target.files[0]);
-                e.target.value = "";
-              }}
-            />
-          </div>
-          {image && (
-            <p id="m-image-status" className="phone-help" role="status">
-              {filling
-                ? "Reading invoice and filling the details…"
-                : `Selected: ${image.name}. Check the details above.`}
-            </p>
-          )}
+          </section>
+          <section className="manager-section" aria-labelledby="product-heading">
+            <h2 id="product-heading">Product details</h2>
+            <div className="manager-grid">
+              {field("product", "Product details", { maxLength: 160 })}
+              {/* Phones only: shown when the invoice carries a 15-digit IMEI. */}
+              {hasImei && (
+                <div className="manager-field manager-full">
+                  <label htmlFor="m-imei">IMEI number</label>
+                  <div className="manager-row">
+                    {input("imei", {
+                      maxLength: 15,
+                      inputMode: "numeric",
+                      placeholder: "Type or scan",
+                      onChange: (e) => change("imei", e.target.value.replace(/\D/g, "")),
+                    })}
+                    <button
+                      type="button"
+                      className="manager-scan"
+                      aria-expanded={scanning}
+                      onClick={() => setScanning((v) => !v)}
+                    >
+                      {scanning ? <X size={18} /> : <ScanLine size={18} />}
+                      {scanning ? "Close" : "Scan"}
+                    </button>
+                  </div>
+                  {scanning && (
+                    <Suspense fallback={<p className="phone-help">Opening camera…</p>}>
+                      <ImeiScanner onScan={onScan} />
+                    </Suspense>
+                  )}
+                </div>
+              )}
+              {field("invoice", "Invoice number", { maxLength: 40 })}
+              <div className="manager-field">
+                <label id="m-branch-label" htmlFor="m-branch">Branch</label>
+                <div className="branch-select" ref={branchRef}>
+                  <button
+                    type="button"
+                    id="m-branch"
+                    aria-labelledby="m-branch-label m-branch-value"
+                    aria-expanded={branchOpen}
+                    className="phone-field branch-trigger"
+                    onClick={() => setBranchOpen((v) => !v)}
+                  >
+                    <span id="m-branch-value" className={branch ? "" : "branch-placeholder"}>
+                      {branch ? `SKY ${branch.name}` : "Select branch"}
+                    </span>
+                    <ChevronDown size={16} />
+                  </button>
+                  {branchOpen && (
+                    <div className="branch-dropdown">
+                      <input
+                        type="text"
+                        className="branch-dropdown-search"
+                        placeholder="Search branch…"
+                        value={branchSearch}
+                        onChange={(e) => setBranchSearch(e.target.value)}
+                        autoFocus
+                      />
+                      <ul className="branch-dropdown-list">
+                        {filteredBranches.length === 0 && (
+                          <li className="branch-empty">No branches found</li>
+                        )}
+                        {filteredBranches.map((b) => (
+                          <li key={b.slug}>
+                            <button
+                              type="button"
+                              className={`branch-dropdown-item${b.slug === selectedBranch ? " active" : ""}`}
+                              onClick={() => {
+                                setSelectedBranch(b.slug);
+                                setBranchOpen(false);
+                                setBranchSearch("");
+                                setLink("");
+                                setError("");
+                              }}
+                            >
+                              SKY {b.name}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {field("bill", "Bill value (₹)", {
+                prefix: "₹",
+                type: "number",
+                inputMode: "decimal",
+                min: 1,
+                step: "0.01",
+              })}
+              <div className="manager-field manager-full">
+                <label htmlFor="m-image">Invoice PDF</label>
+                <div className="phone-field manager-file">
+                  <span aria-hidden="true"><Upload size={18} /></span>
+                  <span className="manager-upload-text">
+                    <strong>Upload image / PDF</strong>
+                    <span id="m-image-status" role="status">
+                      {filling ? "Reading invoice…" : image?.name ?? "No file chosen"}
+                    </span>
+                  </span>
+                  <input
+                    id="m-image"
+                    type="file"
+                    accept="application/pdf,.pdf,image/*"
+                    disabled={busy}
+                    aria-describedby="m-image-status"
+                    onChange={(e) => {
+                      if (e.target.files?.[0]) void pick(e.target.files[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
           <p className="phone-help phone-help-error" role="alert">
             {error}
           </p>

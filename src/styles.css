@@ -3549,3 +3549,227 @@ html.no-pull-refresh body {
 .journey-share-option input {
   width: 100%;
 }
+
+.branch-empty {
+  text-align: center;
+  padding: 20px;
+  color: #9a8b6e;
+  font-style: italic;
+}
+
+/* Branch dropdown in manager form */
+.branch-select {
+  position: relative;
+}
+.branch-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+  font-weight: 600;
+  color: #263c36;
+}
+.branch-placeholder {
+  color: #9a8b6e;
+  font-weight: 400;
+}
+.branch-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  background: #fff;
+  border: 1.5px solid #e3c88f;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.12);
+  margin-top: 4px;
+  overflow: hidden;
+}
+.branch-dropdown-search {
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid #ecdbb3;
+  outline: none;
+  font-size: 14px;
+  color: #263c36;
+}
+.branch-dropdown-search::placeholder {
+  color: #9a8b6e;
+}
+.branch-dropdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.branch-dropdown-item {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  background: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #263c36;
+  transition: background .1s;
+}
+.branch-dropdown-item:active,
+.branch-dropdown-item.active {
+  background: #fff4dc;
+  color: #7a1631;
+  font-weight: 700;
+}
+
+/* Staff purchase intake */
+.manager-studio {
+  max-width: none;
+}
+
+.manager-shell {
+  width: min(720px, 100%);
+}
+
+.manager-card {
+  padding: 0;
+  border: 1px solid #e7d5bd;
+  border-radius: 22px;
+  background: #fffdf9;
+  text-align: left;
+}
+
+.manager-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px clamp(16px, 4vw, 32px);
+  border-radius: 21px 21px 0 0;
+  background: #39231b;
+  color: #fff5e6;
+}
+
+.manager-logo {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.manager-header h1 {
+  margin: 0;
+  font: 700 clamp(21px, 4vw, 32px)/1.15 Georgia, serif;
+}
+
+.manager-header .vilakku-wrap {
+  flex: 0 1 105px;
+  min-width: 46px;
+  margin: 0 0 0 auto;
+}
+
+.manager-section {
+  padding: 20px clamp(16px, 4vw, 32px) 0;
+}
+
+.manager-section + .manager-section {
+  margin-top: 20px;
+  border-top: 1px solid #ebdfd0;
+}
+
+.manager-section h2 {
+  margin: 0 0 14px;
+  font: 700 21px/1.2 Georgia, serif;
+}
+
+.manager-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+
+.manager-full {
+  grid-column: 1 / -1;
+}
+
+.manager-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.manager-field .phone-field {
+  --phone-field-height: 46px;
+  min-height: 48px;
+  border: 1px solid #bdab97;
+  border-radius: 10px;
+}
+
+.manager-field .phone-field:focus-within {
+  border-color: #924421;
+  box-shadow: 0 0 0 3px #92442133;
+  animation: none;
+}
+
+.manager-field .phone-field input {
+  font-size: 16px;
+  letter-spacing: normal;
+}
+
+.manager-field .branch-trigger {
+  width: 100%;
+  padding: 0 14px;
+  gap: 8px;
+}
+
+.manager-field .branch-trigger > span:first-child {
+  padding: 0;
+  background: transparent;
+  font-weight: inherit;
+}
+
+.manager-field .branch-placeholder {
+  color: #665245;
+}
+
+.manager-field .manager-file {
+  min-height: 68px;
+  border-style: dashed;
+  background: #fff8ec;
+}
+
+.manager-file > .manager-upload-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+.manager-upload-text > span {
+  color: #665245;
+  overflow-wrap: anywhere;
+}
+
+.manager-card > .phone-help,
+.manager-card > .phone-continue,
+.manager-card > .text-button {
+  display: flex;
+  width: calc(100% - 2 * clamp(16px, 4vw, 32px));
+  justify-content: center;
+  margin: 12px auto 20px;
+}
+
+.manager-card > .phone-help:empty {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .manager-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
