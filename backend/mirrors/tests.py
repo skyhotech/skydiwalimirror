@@ -1,6 +1,7 @@
 import io
 import shutil
 import tempfile
+from datetime import datetime, timedelta, timezone as utc
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -9,13 +10,14 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from unittest import skipUnless
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from pypdf import PdfReader, PdfWriter
 
 from .extract import ocr_available
 
 from unittest.mock import patch
 
 from .throttles import RepeatThrottle
-from .models import Branch, Customer, CustomerEvent, SpinItem
+from .models import Branch, Customer, CustomerEvent, InvoiceSubmission, Mirror, SpinItem
 
 MEDIA = tempfile.mkdtemp()
 IMEI = "490154203237518"
@@ -55,7 +57,7 @@ def jpeg(name="selfie.jpg"):
     return SimpleUploadedFile(name, out.getvalue(), content_type="image/jpeg")
 
 
-@override_settings(MEDIA_ROOT=MEDIA, STUDIO_URL="https://studio.example")
+@override_settings(MEDIA_ROOT=MEDIA, STUDIO_URL="https://studio.example", MATCH_INVOICE_DETAILS=True)
 class BranchFlowTests(TestCase):
     @classmethod
     def tearDownClass(cls):
@@ -70,6 +72,34 @@ class BranchFlowTests(TestCase):
         self.addCleanup(patcher.stop)
         self.branch = Branch.objects.create(name="Anna Nagar")
         self.staff = User.objects.create_user("staff@sky.in", password="x", is_staff=True)
+
+    def test_replacing_spin_item_image_updates_admin_and_public_wheel_urls(self):
+        from rest_framework.test import APIClient
+
+        from .serializers import wheel_items
+
+        item = SpinItem.objects.create(name="Wheel gift", image=jpeg("gift.jpg"))
+        endpoint = f"/api/admin/spin-items/{item.pk}/"
+        self.client.force_login(self.staff)
+        previous_url = self.client.get(endpoint).json()["image"]
+        admin = APIClient()
+        admin.force_authenticate(user=self.staff)
+        response = admin.patch(endpoint, {"image": jpeg("gift.jpg")}, format="multipart")
+        self.assertEqual(response.status_code, 200, response.data)
+        current_url = response.json()["image"]
+        self.assertNotEqual(current_url, previous_url)
+        self.assertEqual(self.client.get(endpoint).json()["image"], current_url)
+        item.refresh_from_db()
+        self.assertEqual(wheel_items([item])[0]["image"], current_url)
+
+        self.client.logout()
+        response = self.client.get(current_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertTrue(b"".join(response.streaming_content).startswith(b"\xff\xd8"))
+        self.assertEqual(self.client.get(previous_url).status_code, 404)
+        self.assertEqual(self.client.get(item.image.url).status_code, 403)
+        self.assertEqual(self.client.get(current_url.replace(item.slug, "different-gift")).status_code, 404)
 
     def check(self, phone="9845011111", imei=IMEI, **extra):
         body = {
@@ -275,7 +305,161 @@ class BranchFlowTests(TestCase):
             "invoice_number": f"INV-{IMEI}", "bill_value": "24999.00", "branch": "anna-nagar",
             "blur_score": 200, "scan": res.json()["scan"],
         }
+        wrong = self.client.post("/api/manager/check/", {**body, "bill_value": "50000"})
+        self.assertEqual(wrong.status_code, 400)
+        self.assertIn("bill_value", wrong.json())
+        self.assertFalse(Customer.objects.filter(phone=body["phone"]).exists())
         self.assertEqual(self.client.post("/api/manager/check/", body).status_code, 200)
+        customer = Customer.objects.get(phone=body["phone"])
+        self.assertLess(customer.invoice_image.size, 200_000)
+        with Image.open(customer.invoice_image) as proof:
+            self.assertEqual(proof.format, "JPEG")
+        self.assertEqual(self.client.get(customer.invoice_image.url).status_code, 403)
+        self.client.force_login(self.staff)
+        response = self.client.get(customer.invoice_image.url)
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+    @override_settings(MATCH_INVOICE_DETAILS=False)
+    def test_submitted_corrections_without_a_branch_save_the_complete_invoice_pdf(self):
+        writer = PdfWriter()
+        writer.append(io.BytesIO(text_pdf(bill_text("9845011111", IMEI))))
+        writer.add_blank_page(width=612, height=792)
+        pdf = io.BytesIO()
+        writer.write(pdf)
+        scan = self.client.post("/api/manager/scan/", {
+            "invoice": SimpleUploadedFile("two-page-invoice.pdf", pdf.getvalue(), "application/pdf")
+        })
+        self.assertEqual(scan.status_code, 200, scan.data)
+        data = {
+            "name": "Corrected Name", "phone": "9845011111", "email": "asha@example.test",
+            "product_details": "Corrected product", "invoice_number": "CORRECTED001",
+            "bill_value": "50000.00", "blur_score": 200, "scan": scan.json()["scan"],
+        }
+        invalid = self.client.post("/api/manager/check/", {**data, "email": "invalid-email"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("email", invalid.data)
+        self.assertFalse(InvoiceSubmission.objects.exists())
+        response = self.client.post("/api/manager/check/", data)
+        self.assertEqual(response.status_code, 200, response.data)
+        customer = Customer.objects.get(phone="9845011111")
+        self.assertEqual(customer.invoice_number, "CORRECTED001")
+        self.assertIsNone(customer.imei)
+        self.assertIsNone(customer.branch)
+        self.assertEqual(customer.bill_value, 50000)
+        self.assertLess(customer.invoice_image.size, 200_000)
+
+        url = f"/api/admin/customers/{customer.pk}/invoice-pdf/"
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Content-Type"], "application/pdf")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("inline", response.headers["Content-Disposition"])
+        document = b"".join(response.streaming_content)
+        self.assertLess(len(document), 200_000)
+        self.assertEqual(len(PdfReader(io.BytesIO(document)).pages), 2)
+
+        pdf_path = customer.invoice_image.name.removesuffix(".jpg") + ".pdf"
+        storage = customer.invoice_image.storage
+        self.assertTrue(storage.exists(pdf_path))
+        with self.captureOnCommitCallbacks(execute=True):
+            deleted = self.client.delete(f"/api/admin/customers/{customer.pk}/")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(storage.exists(pdf_path))
+        self.assertEqual(InvoiceSubmission.objects.count(), 1)
+
+    @override_settings(MATCH_INVOICE_DETAILS=False)
+    def test_invoice_filename_is_reserved_only_after_successful_check(self):
+        scanned = []
+        for filename in ("COUNTER-123.PDF", "counter-123.pdf"):
+            invoice = text_pdf(bill_text("9845011111", IMEI))
+            res = self.client.post("/api/manager/scan/", {
+                "invoice": SimpleUploadedFile(filename, invoice, "application/pdf")
+            })
+            self.assertEqual(res.status_code, 200, res.data)
+            scanned.append(res.json()["scan"])
+        data = {
+            "name": "Asha", "phone": "9845011111", "product_details": "Phone 15",
+            "invoice_number": "INVOICE-123", "bill_value": "24999", "branch": "anna-nagar",
+            "blur_score": 200,
+        }
+        rejected = self.client.post("/api/manager/check/", {
+            **data, "scan": scanned[0], "email": "invalid-email",
+        })
+        self.assertEqual(rejected.status_code, 400)
+        self.assertFalse(InvoiceSubmission.objects.exists())
+        accepted = self.client.post("/api/manager/check/", {**data, "scan": scanned[0]})
+        self.assertEqual(accepted.status_code, 200, accepted.data)
+        duplicate = self.client.post("/api/manager/check/", {
+            **data, "scan": scanned[1], "phone": "9845022222", "invoice_number": "DIFFERENT-123",
+        })
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(Customer.objects.count(), 1)
+        again = self.client.post("/api/manager/scan/", {
+            "invoice": SimpleUploadedFile("Counter-123.pdf", b"not read again", "application/pdf")
+        })
+        self.assertEqual(again.status_code, 409)
+
+    def test_admin_loads_private_images_from_server_storage(self):
+        customer = Customer.objects.create(session="media-route", spin_token="sample-owner-token")
+        customer.poster_thumb.save("thumb.jpg", jpeg("thumb.jpg"))
+        customer.whatsapp_proof.save("proof.jpg", jpeg("proof.jpg"))
+
+        for field in (customer.poster_thumb, customer.whatsapp_proof):
+            self.assertEqual(self.client.get(field.url).status_code, 403)
+        bearer = {"HTTP_AUTHORIZATION": f"Bearer {customer.spin_token}"}
+        response = self.client.get(customer.poster_thumb.url, **bearer)
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(customer.whatsapp_proof.url, **bearer).status_code, 403)
+
+        self.client.force_login(self.staff)
+        detail = self.client.get(f"/api/admin/customers/{customer.pk}/").json()
+        for name, field in (("poster_thumb", customer.poster_thumb), ("whatsapp_proof", customer.whatsapp_proof)):
+            self.assertEqual(detail[name], field.url)
+            response = self.client.get(detail[name])
+            self.addCleanup(response.close)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["Content-Type"], "image/jpeg")
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            self.assertTrue(b"".join(response.streaming_content).startswith(b"\xff\xd8"))
+
+    def test_legacy_invoice_preview_can_be_opened_as_a_one_page_pdf(self):
+        customer = Customer.objects.create(session="legacy-invoice")
+        customer.invoice_image.save("legacy.jpg", jpeg("legacy.jpg"))
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/api/admin/customers/{customer.pk}/invoice-pdf/")
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
+        document = b"".join(response.streaming_content)
+        self.assertLess(len(document), 200_000)
+        self.assertEqual(len(PdfReader(io.BytesIO(document)).pages), 1)
+
+    def test_customer_period_filters_use_indian_calendar_dates(self):
+        day = datetime(2026, 11, 18, 18, 30, tzinfo=utc.utc)  # Nov 19 starts in India
+        deepam = Mirror.objects.create(name="Karthigai Deepam")
+        today = Customer.objects.create(name="Today", session="today")
+        older = Customer.objects.create(name="Older", session="older", mirror=deepam)
+        Customer.objects.filter(pk=today.pk).update(created_at=day)
+        Customer.objects.filter(pk=older.pk).update(created_at=day - timedelta(seconds=1))
+        self.client.force_login(self.staff)
+        url = "/api/admin/customers/"
+        with patch("django.utils.timezone.now", return_value=day):
+            self.assertEqual(self.client.get(url, {"period": "today"}).json()["count"], 1)
+        data = self.client.get(url, {"season": "karthigai"}).json()
+        self.assertEqual([c["name"] for c in data["results"]], ["Older"])
+        dates = {"date_from": "2026-11-18", "date_to": "2026-11-18"}
+        data = self.client.get(url, dates).json()
+        self.assertEqual([c["name"] for c in data["results"]], ["Older"])
+        exported = b"".join(self.client.get(url + "export/", dates).streaming_content)
+        self.assertIn(b"Older", exported)
+        self.assertNotIn(b"Today", exported)
+        self.assertEqual(self.client.get(url, {"date_from": "2026-11-31"}).status_code, 400)
 
     def test_an_unknown_scan_is_refused(self):
         res = self.check(scan_override="nope")
@@ -502,6 +686,61 @@ class BranchFlowTests(TestCase):
         self.assertIn("IMEI", data["ocr_text"])
         funnel = self.client.get("/api/admin/stats/").json()["funnel"]
         self.assertEqual((funnel["spun"], funnel["shared"]), (1, 1))
+
+    def test_reviewed_link_records_repeated_shares_and_screenshot_evidence(self):
+        token = self.token(self.check())
+        self.client.post("/api/manager/sent/", {"phone": "9845011111"})
+        link_url = f"/api/customers/link/{token}/"
+        self.assertEqual(self.client.get(link_url).json()["next"], "terms")
+        self.assertEqual(self.client.get(link_url).status_code, 200)
+        self.assertEqual(self.spin(token).status_code, 200)
+        self.assertEqual(self.client.post("/api/customers/review/", {"token": token, "rating": 5}).status_code, 200)
+        upload = self.client.post("/api/customers/", {
+            "phone": "9845011111", "token": token, "session": "link-journey",
+            "poster": jpeg("poster.jpg"), "selfie": jpeg("selfie.jpg"),
+        })
+        self.assertEqual(upload.status_code, 200, upload.data)
+        profile = self.client.post("/api/customers/profile/", {
+            "token": token, "platform": "instagram", "handle": "test.user",
+        })
+        self.assertEqual(profile.status_code, 200, profile.data)
+
+        def action(kind):
+            event = self.client.post("/api/customers/event/", {"token": token, "kind": kind})
+            self.assertEqual(event.status_code, 200, event.data)
+
+        def screenshot(platform):
+            proof = self.client.post(f"/api/customers/{platform}-proof/", {
+                "token": token, "screenshot": jpeg("proof.jpg"),
+            })
+            self.assertEqual(proof.status_code, 200, proof.data)
+
+        for kind in ("share_opened_whatsapp", "shared_whatsapp", "returned_whatsapp"):
+            action(kind)
+        screenshot("whatsapp")
+        for kind in ("share_opened_whatsapp", "shared_whatsapp", "returned_whatsapp", "share_opened_more"):
+            action(kind)
+        screenshot("more")
+        for kind in ("share_opened_more", "share_opened_instagram", "shared_instagram", "returned_instagram"):
+            action(kind)
+        screenshot("instagram")
+        returned = self.client.get(link_url).json()
+        self.assertEqual(returned["next"], "share")
+        self.assertTrue(returned["instagram_profile_saved"])
+        self.assertEqual(self.client.get(link_url).status_code, 200)
+
+        self.client.force_login(self.staff)
+        customer = Customer.objects.get(phone="9845011111")
+        details = self.client.get(f"/api/admin/customers/{customer.pk}/").json()
+        self.assertEqual([event["kind"] for event in details["events"]], [
+            "checked", "whatsapp_sent", "link_opened", "link_opened", "terms_accepted",
+            "spun", "reviewed", "poster_saved", "profile_instagram",
+            "share_opened_whatsapp", "shared_whatsapp", "returned_whatsapp", "posted_whatsapp",
+            "share_opened_whatsapp", "shared_whatsapp", "returned_whatsapp",
+            "share_opened_more", "more_proof_sent", "share_opened_more",
+            "share_opened_instagram", "shared_instagram", "returned_instagram", "instagram_proof_sent",
+            "link_opened", "link_opened",
+        ])
 
     def test_imei_is_found_when_a_scan_garbles_its_label(self):
         text = (f"Invoice No : SI2627A14813\nBilled To,\nAsha\nPh: 9845011111\n"

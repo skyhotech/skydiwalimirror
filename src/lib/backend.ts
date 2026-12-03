@@ -2,7 +2,7 @@ import { replaceTemplates, type Template } from "../templates";
 
 // Same-origin by default (Vite proxies /api in dev); set VITE_API_URL otherwise.
 // The Vercel-hosted studio talks to the VPS API (a public URL, not a secret).
-const VPS_API = "https://87.232.72.141";
+const VPS_API = "https://109.122.56.123";
 const onVercel =
   typeof location !== "undefined" && location.hostname.endsWith(".vercel.app");
 /** Backend origin; empty when the studio and API share one site. */
@@ -15,7 +15,7 @@ const API = API_ORIGIN + "/api";
 export const MEDIA_ORIGIN =
   onVercel && !import.meta.env.VITE_API_URL ? "" : API_ORIGIN;
 // Fallback when the event stream is unavailable (e.g. a proxy that buffers it).
-export const POLL_MS = 1000;
+export const POLL_MS = 5000;
 
 let lastPayload = "";
 let lastVersion = "";
@@ -98,8 +98,8 @@ export const PHONE_PATTERN = new RegExp(
 // Customer-facing messages; technical details never reach the screen.
 export const ERRORS = {
   offline: "You're offline. Check the Wi-Fi or mobile data and try again.",
-  unreachable: "Can't reach SKY right now. Please try again in a moment.",
-  timeout: "SKY is taking too long to respond. Please try again.",
+  unreachable: "Having trouble connecting. Please try again.",
+  timeout: "The server is taking too long to respond. Please try again.",
   server: "Something went wrong on our side. Please try again in a moment.",
   busy: (seconds: number) =>
     `Too many tries. Please wait ${
@@ -122,7 +122,7 @@ export class ApiError extends Error {
 // The store whose link or QR code opened the studio (?branch=…). Remembered,
 // so a counter tablet stays on its branch across reloads and customers.
 const BRANCH_KEY = "sky-branch";
-export const BRANCH: string = (() => {
+const _initBranch: string = (() => {
   try {
     const fromLink = (new URLSearchParams(location.search).get("branch") ?? "")
       .trim()
@@ -133,6 +133,13 @@ export const BRANCH: string = (() => {
     return "";
   }
 })();
+export let BRANCH: string = _initBranch;
+/** True when the branch was set by ?branch= or remembered from a previous visit. */
+export const BRANCH_PRESET: boolean = _initBranch !== "";
+export function setBranch(slug: string) {
+  BRANCH = slug;
+  try { localStorage.setItem(BRANCH_KEY, slug); } catch {}
+}
 /** Name of the branch for this link, or an error if the link is switched off. */
 export async function fetchBranch(): Promise<
   { name: string } | { error: string } | null
@@ -150,12 +157,12 @@ export async function fetchBranch(): Promise<
   }
   return null;
 }
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+export async function postJson<T>(path: string, body: unknown, api = API): Promise<T> {
   if (!navigator.onLine) throw new ApiError(ERRORS.offline);
   let res: Response;
   try {
     const form = body instanceof FormData;
-    res = await fetch(`${API}${path}`, {
+    res = await fetch(`${api}${path}`, {
       method: "POST",
       headers: form ? undefined : { "Content-Type": "application/json" },
       body: form ? body : JSON.stringify(body),
@@ -382,12 +389,14 @@ async function asJpeg(blob: Blob, maxSide = Infinity): Promise<Blob> {
   }
 }
 
+// Use the Vercel proxy for intake to avoid a separate browser TLS and CORS handshake.
+export const STUDIO_API = onVercel && !import.meta.env.VITE_API_URL ? "/api" : API;
 export type BranchOption = { slug: string; name: string; phone?: string };
 
 export async function fetchManagerBranches() {
   let res: Response;
   try {
-    res = await fetch(`${API}/manager/branches/`, {
+    res = await fetch(`${STUDIO_API}/manager/branches/`, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
@@ -405,7 +414,7 @@ export async function fetchManagerBranches() {
 
 const UPLOAD_SIDE = 2600;
 async function shrinkPhoto(file: File): Promise<Blob> {
-  if (file.type === "application/pdf" || file.size < 1_500_000) return file;
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || file.size < 1_500_000) return file;
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, UPLOAD_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -425,16 +434,15 @@ async function shrinkPhoto(file: File): Promise<Blob> {
 export async function scanInvoice(file: File | Blob, name = "invoice") {
   const form = new FormData();
   const upload = file instanceof File ? await shrinkPhoto(file) : file;
-  const pdf = upload.type === "application/pdf";
-  form.append("invoice", upload, pdf ? "invoice.pdf" : `${name}.jpg`);
-  return postJson<{ scan: string; text: string }>("/manager/scan/", form);
+  form.append("invoice", upload, file instanceof File ? file.name : `${name}.jpg`);
+  return postJson<{ scan: string; text: string }>("/manager/scan/", form, upload.size > 4_000_000 ? API : STUDIO_API);
 }
 
 export const checkPurchase = (form: FormData) =>
-  postJson<{ phone: string; link: string }>("/manager/check/", form);
+  postJson<{ phone: string; link: string }>("/manager/check/", form, STUDIO_API);
 
 export function trackSent(phone: string) {
-  void fetch(`${API}/manager/sent/`, {
+  void fetch(`${STUDIO_API}/manager/sent/`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ phone }),

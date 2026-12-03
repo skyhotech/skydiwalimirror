@@ -1,0 +1,375 @@
+================================================================================
+SKY KARTHIGAI DEEPAM SELFIE STUDIO — DEPLOYMENT & SETUP GUIDE
+For use by coding agents and developers
+================================================================================
+
+PROJECT OVERVIEW
+----------------
+Customer-facing selfie studio + spin wheel + staff invoice intake portal.
+Customers visit the site, register by phone, take a selfie, and spin for a gift.
+Staff use the same URL with ?branch= to upload invoices and send spin links via WhatsApp.
+
+LIVE URLS
+---------
+  Customer / Staff frontend : https://dreamdiwali-skymobile-in.vercel.app/
+  Staff intake form          : https://dreamdiwali-skymobile-in.vercel.app/?branch=<branch-slug>
+  Admin dashboard            : https://109.122.56.123/sky/mirror/admin/
+  Backend API base           : https://109.122.56.123/api/
+  VPS direct IP              : 109.122.56.123
+
+REPOSITORY
+----------
+  GitHub  : https://github.com/skyhotech/skydiwalimirror
+  Branch  : main (auto-deploys to Vercel project "skydiwalimirror" only — NOT the live URL)
+
+STACK
+-----
+  Frontend : React 18 + Vite + TypeScript + Framer Motion + Lucide icons
+  Backend  : Django 5 + Django REST Framework + Gunicorn (6 workers x 4 threads)
+  Database : MySQL (production) / SQLite (dev)
+  Cache    : Redis (rate limiting + view cache)
+  Proxy    : Caddy 2 (TLS, static files, media routing)
+  Deploy   : Vercel (frontend) + Ubuntu 24.04 VPS (backend)
+  OCR      : Tesseract + pytesseract + pypdf + pypdfium2 (invoice scanning)
+
+================================================================================
+FRONTEND DEPLOYMENT (Vercel)
+================================================================================
+
+VERCEL PROJECT
+  Name       : dreamdiwali-skymobile-in
+  Project ID : prj_Hf7Iyt3HF0LvTAjbVC0VoomWeUeb
+  Org/Team   : team_rOICrDCgtdQzt5j5EEBZ8vVR
+  Live URL   : https://dreamdiwali-skymobile-in.vercel.app
+
+  IMPORTANT: GitHub auto-deploys go to "skydiwalimirror" project, NOT this one.
+  Always deploy manually with: vercel --prod --yes
+
+  .vercel/project.json links the repo to the correct project — do not delete it.
+
+BUILD COMMAND
+  npm run build
+  (runs: tsc -b && vite build)
+
+OUTPUT DIR
+  dist/
+
+LOCAL DEV
+  npm run dev        (Vite dev server on http://localhost:5173)
+  npm run build      (production build)
+  npx tsc --noEmit   (type check only)
+
+DEPLOY STEPS (from Mac, inside repo root)
+  1. Make changes
+  2. npm run build          (verify build passes locally first)
+  3. git add . && git commit -m "..."
+  4. git push origin main   (updates GitHub; does NOT update live URL)
+  5. vercel --prod --yes    (deploys to dreamdiwali-skymobile-in.vercel.app)
+
+ENV VARIABLES (Vercel dashboard -> Project -> Settings -> Environment Variables)
+  VITE_API_URL   (optional) Override backend URL. Leave blank to use VPS proxy.
+
+VERCEL PROXY (vercel.json)
+  /api/*     -> proxied to https://109.122.56.123/api/*
+  /sky/*     -> proxied to https://109.122.56.123/sky/*
+  /media/*   -> proxied to https://109.122.56.123/media/*
+  /static/*  -> proxied to https://109.122.56.123/static/*
+  skydiwalimirror.vercel.app -> redirects to dreamdiwali-skymobile-in.vercel.app
+
+KEY SOURCE FILES
+  src/App.tsx                      — root router (shows ManagerIntake on ?branch= or ?staff)
+  src/components/PhoneGate.tsx     — customer phone registration screen
+  src/components/ManagerIntake.tsx — staff invoice intake form
+  src/components/VilakkuLamp.tsx   — Karthigai Deepam lamp animation (on PhoneGate)
+  src/lib/backend.ts               — all API calls (API base URL, all fetch wrappers)
+  src/lib/invoiceScan.ts           — client-side invoice text parsing
+  src/lib/branches.ts              — branch list local storage cache
+  src/styles.css                   — all CSS
+  vercel.json                      — Vercel rewrites/redirects/cache headers
+
+================================================================================
+BACKEND DEPLOYMENT (VPS)
+================================================================================
+
+SERVER
+  IP       : 109.122.56.123
+  OS       : Ubuntu 24.04 LTS
+  SSH      : ssh root@109.122.56.123  (password auth)
+  Hostname : skymobile.in
+
+PATHS ON VPS
+  Code dir       : /opt/skymirror/backend/
+  Venv           : /opt/skymirror/venv/
+  Web (frontend) : /opt/skymirror/web/
+  Media uploads  : /var/lib/skymirror/media/   (NEVER DELETE — customer photos)
+  Static files   : /opt/skymirror/backend/staticfiles/
+  Logs           : /var/log/skymirror/
+  Caddy logs     : /var/log/caddy/skymirror.log
+  Env file       : /etc/skymirror/.env          (secrets — do not commit to git)
+  Caddy config   : /etc/caddy/Caddyfile
+  Systemd svc    : /etc/systemd/system/skymirror.service
+
+DEPLOY STEPS (backend only)
+  The VPS does NOT auto-pull from GitHub. Files must be copied manually via SCP.
+
+  SCP from local Mac (run from repo root on Mac):
+    scp backend/mirrors/views.py backend/mirrors/serializers.py \
+        backend/mirrors/urls.py backend/mirrors/extract.py \
+        root@109.122.56.123:/opt/skymirror/backend/mirrors/
+
+    scp backend/skymirror/urls.py \
+        root@109.122.56.123:/opt/skymirror/backend/skymirror/
+
+    scp backend/requirements.txt \
+        root@109.122.56.123:/opt/skymirror/backend/
+
+  After copying files, on VPS:
+    /opt/skymirror/venv/bin/pip install -r /opt/skymirror/backend/requirements.txt
+    systemctl restart skymirror
+    systemctl status skymirror --no-pager
+
+SERVICE MANAGEMENT (on VPS)
+  systemctl restart skymirror       — restart Gunicorn
+  systemctl status skymirror        — check running status
+  systemctl reload skymirror        — graceful reload (zero downtime)
+  journalctl -u skymirror -n 100    — recent logs
+  journalctl -u skymirror -f        — stream logs live
+  systemctl restart caddy           — restart reverse proxy
+
+GUNICORN CONFIG (from skymirror.service)
+  Bind    : 127.0.0.1:8000
+  Workers : 6 (gthread) x 4 threads = 24 concurrent slots
+  Timeout : 60s
+  User    : skymirror (not root)
+
+DJANGO MANAGE COMMANDS (on VPS)
+  /opt/skymirror/venv/bin/python /opt/skymirror/backend/manage.py migrate
+  /opt/skymirror/venv/bin/python /opt/skymirror/backend/manage.py collectstatic --noinput
+  /opt/skymirror/venv/bin/python /opt/skymirror/backend/manage.py createsuperuser
+
+  Or use the helper wrapper script:
+    /opt/skymirror/skymirror-manage <django-command>
+
+ENVIRONMENT VARIABLES (stored in /etc/skymirror/.env on VPS — never commit)
+  DJANGO_SECRET_KEY       Django secret key (required)
+  DJANGO_DEBUG            "0" in production
+  DJANGO_ALLOWED_HOSTS    comma-separated: "109.122.56.123,skymobile.in"
+  MYSQL_DATABASE          MySQL database name
+  MYSQL_USER              MySQL username
+  MYSQL_PASSWORD          MySQL password
+  MYSQL_HOST              "127.0.0.1"
+  MYSQL_PORT              "3306"
+  REDIS_URL               e.g. "redis://127.0.0.1:6379/0"
+  STUDIO_URL              frontend URL for CORS: "https://dreamdiwali-skymobile-in.vercel.app"
+  CORS_ALLOWED_ORIGINS    comma list of allowed frontend origins
+  MEDIA_ROOT              "/var/lib/skymirror/media"
+  BACKUP_DIR              "/var/lib/skymirror/backups"
+  BACKUP_KEEP             "14" (days of backups to keep)
+  DJANGO_SSL_REDIRECT     "1"
+  DJANGO_ADMIN_ENABLED    "0" (custom dashboard used instead)
+
+PYTHON PACKAGES (backend/requirements.txt)
+  Django==5.2.18
+  djangorestframework==3.18.3
+  django-cors-headers==4.9.0
+  pillow==13.0.0
+  gunicorn==23.0.0
+  mysqlclient==2.2.7
+  redis==8.1.0
+  qrcode==8.2
+  pypdf>=4.0            (PDF invoice reading)
+  pytesseract>=0.3.10   (OCR for invoice images)
+  pypdfium2>=4.0        (PDF to image for OCR)
+
+SYSTEM PACKAGES ON VPS
+  tesseract-ocr   required for pytesseract (installed at /usr/bin/tesseract)
+  caddy           reverse proxy (TLS termination)
+  mysql-server    database
+  redis-server    cache / rate limit store
+
+================================================================================
+ADMIN DASHBOARD
+================================================================================
+
+URL      : https://109.122.56.123/sky/mirror/admin/
+Login    : Django session auth — staff user (created with createsuperuser)
+
+Features:
+  - Customers list with filters (season, date range, branch, mirror, search)
+  - Season tabs: All / Karthigai Deepam / Other mirrors
+  - Date quick-filters: Today / This week / This month / Custom range
+  - Mirror CRUD (create, edit, reorder, toggle visibility)
+  - Branch management (name, slug, phone number, QR code)
+  - Spin wheel items (prizes, bill range, images)
+  - Sharing stats (Instagram, Facebook, WhatsApp, more)
+  - Rejection approvals / dismissals
+  - Server status page
+  - Customer detail: invoice image, selfie, poster, spin link, events
+
+Template : backend/mirrors/templates/mirrors/dashboard.html (single large file)
+View     : mirrors/views.py -> def dashboard()
+Login    : /sky/mirror/admin/login/
+
+Customer images served via protected Django view:
+  URL      : /media/customers/<filename>
+  View     : mirrors/views.py -> def customer_media()
+  Auth     : staff session OR customer bearer token (spin_token)
+  Wired in : backend/skymirror/urls.py
+
+================================================================================
+STAFF INVOICE INTAKE FLOW
+================================================================================
+
+URL : https://dreamdiwali-skymobile-in.vercel.app/?branch=<branch-slug>
+
+Flow:
+  1. Staff opens URL with their branch slug (e.g. ?branch=ranipet-2)
+  2. Branch is auto-selected; branch field hidden from UI (set by BRANCH const)
+  3. Staff uploads customer invoice (photo or PDF)
+  4. Frontend -> POST /api/manager/scan/ -> Django runs Tesseract OCR
+  5. OCR result auto-fills: customer name, phone, invoice number, bill value, IMEI
+  6. Staff verifies and corrects the auto-filled fields
+  7. Staff clicks "Check" -> POST /api/manager/check/ -> validates + saves customer
+  8. If bill >= Rs.10,000: spin link generated -> WhatsApp button appears
+  9. Staff taps "Send link in WhatsApp" -> opens WhatsApp with pre-filled message
+  10. POST /api/manager/sent/ logged (non-blocking fire-and-forget)
+
+MANAGER API ENDPOINTS
+  GET  /api/manager/branches/   list active branches {slug, name, phone}
+  POST /api/manager/scan/       upload invoice -> {scan, text}  (scan = Redis cache key)
+  POST /api/manager/check/      validate + save -> {phone, link}
+  POST /api/manager/sent/       log WhatsApp opened (no auth required)
+
+  scan token is cached in Redis for 30 minutes.
+  Minimum bill for spin link: Rs.10,000 (MIN_BILL in serializers.py)
+
+CUSTOMER REGISTRATION API
+  POST /api/customers/register/        {phone, consent, branch} -> {phone, reward, returning}
+  GET  /api/customers/link/<token>/    load customer spin session by WhatsApp token
+
+================================================================================
+FRONTEND URL ROUTING (src/App.tsx)
+================================================================================
+
+  /                   PhoneGate — customer phone + consent registration
+  /?branch=<slug>     ManagerIntake — staff invoice form; branch auto-set from URL
+  /?staff             ManagerIntake — staff invoice form; branch must be selected
+  / (after register)  CameraStudio -> Editor -> SpinWheel -> SavedPoster
+
+  IS_STAFF is true when URLSearchParams has "staff" or "branch" key.
+
+================================================================================
+CADDY CONFIG SUMMARY (deploy/vps/Caddyfile)
+================================================================================
+
+  Site        : 109.122.56.123 (TLS via Let's Encrypt short-lived IP cert)
+  /static/*   served from /opt/skymirror/backend/staticfiles/ (1-week cache)
+  /media/customers/*  reverse proxied to Django 127.0.0.1:8000 (auth gated)
+  /media/*    served from /var/lib/skymirror/ (images only; 1-year immutable cache)
+  /api/*      reverse proxied to Gunicorn 127.0.0.1:8000
+  /sky/*      reverse proxied to Gunicorn 127.0.0.1:8000
+  /assets/*   served from /opt/skymirror/web/ (1-year immutable cache)
+  /*          SPA fallback from /opt/skymirror/web/ (no-cache for HTML)
+
+  Security headers on all responses:
+    Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options,
+    Referrer-Policy, Permissions-Policy (camera self-only)
+
+================================================================================
+KEY BACKEND FILES
+================================================================================
+
+  backend/mirrors/views.py          all API views (~1500 lines)
+  backend/mirrors/serializers.py    all serializers incl. CustomerIntakeSerializer
+  backend/mirrors/models.py         Customer, Mirror, Branch, SpinItem models
+  backend/mirrors/urls.py           API URL patterns (api_urlpatterns)
+  backend/mirrors/extract.py        Tesseract OCR + PDF reader for invoices
+  backend/mirrors/admin.py          minimal Django admin registration
+  backend/mirrors/images.py         photo compression helpers (JPEG quality)
+  backend/skymirror/settings.py     Django settings (env-var driven, no hardcoded secrets)
+  backend/skymirror/urls.py         root URL conf (includes /media/customers/ route)
+  backend/mirrors/templates/mirrors/dashboard.html  full admin dashboard (single file)
+  deploy/vps/Caddyfile              Caddy reverse proxy config (copy to /etc/caddy/)
+  deploy/vps/skymirror.service      systemd service definition (copy to /etc/systemd/system/)
+  deploy/vps/remote-deploy.sh       VPS deploy automation script
+
+================================================================================
+IMPORTANT NOTES FOR CODING AGENTS
+================================================================================
+
+1. The VPS has NO git repo at /opt/skymirror — files must be SCP'd manually.
+
+2. NEVER edit or read /etc/skymirror/.env — live production secrets.
+
+3. NEVER delete /var/lib/skymirror/media/ — customer photos, not in git.
+
+4. Database migrations:
+   - Run: python manage.py migrate --check  before any deploy
+   - If pending: backup first, then migrate manually
+   - Backup command: systemctl start skymirror-backup
+
+5. TWO VERCEL PROJECTS — always deploy with vercel --prod --yes:
+   "skydiwalimirror"           GitHub auto-deploys here (not the live URL)
+   "dreamdiwali-skymobile-in"  actual live URL; needs manual vercel --prod --yes
+   .vercel/project.json must point to dreamdiwali-skymobile-in (prj_Hf7Iyt3HF0LvTAjbVC0VoomWeUeb)
+
+6. GateGuard pre-tool hook: Before the first edit of ANY file in a session,
+   the hook requires you to state:
+     - which files import the file being edited
+     - which public functions/classes are affected
+     - what data schemas it reads/writes
+     - the user's verbatim instruction
+   Failure to state these facts will block the edit with denial error.
+   This is enforced automatically and cannot be skipped.
+
+7. Customer intake minimum bill: Rs.10,000
+   Defined as MIN_BILL in backend/mirrors/serializers.py
+
+8. Branch slugs come from ?branch= URL param (BRANCH const in src/lib/backend.ts).
+   The branch combobox in ManagerIntake is hidden when BRANCH is pre-set.
+
+9. Karthigai Deepam mirror slug: "karthigai-deepam"
+   Used in season filters in CustomerViewSet.get_queryset() and stats view.
+
+10. Invoice scan token (scan field) is a Redis-cached key returned by /api/manager/scan/.
+    It expires after 30 minutes. /api/manager/check/ reads the cache to validate.
+
+11. OCR packages (pytesseract, pypdf, pypdfium2) and system tesseract are already
+    installed on the VPS. No reinstall needed unless requirements.txt changes.
+
+12. Customer images in admin dashboard load from /media/customers/<file>.
+    This is routed in backend/skymirror/urls.py -> customer_media view.
+    Requires staff session cookie to view.
+
+================================================================================
+QUICK REFERENCE COMMANDS
+================================================================================
+
+--- Mac (local dev) ---
+  npm run dev                     Start local frontend dev server
+  npm run build                   Production build
+  npx tsc --noEmit                Type check without building
+  vercel --prod --yes             Deploy frontend to live URL
+  git push origin main            Push to GitHub (does NOT deploy to live URL)
+
+--- SCP backend files to VPS (from Mac repo root) ---
+  scp backend/mirrors/views.py backend/mirrors/serializers.py \
+      backend/mirrors/urls.py backend/mirrors/extract.py \
+      root@109.122.56.123:/opt/skymirror/backend/mirrors/
+
+  scp backend/skymirror/urls.py \
+      root@109.122.56.123:/opt/skymirror/backend/skymirror/
+
+  scp backend/requirements.txt \
+      root@109.122.56.123:/opt/skymirror/backend/
+
+--- VPS (SSH as root@109.122.56.123) ---
+  systemctl restart skymirror     Restart backend service
+  systemctl status skymirror      Check if running
+  journalctl -u skymirror -f      Stream live logs
+  systemctl restart caddy         Restart Caddy proxy
+  /opt/skymirror/venv/bin/pip install -r /opt/skymirror/backend/requirements.txt
+  /opt/skymirror/skymirror-manage migrate
+  /opt/skymirror/skymirror-manage collectstatic --noinput
+
+================================================================================

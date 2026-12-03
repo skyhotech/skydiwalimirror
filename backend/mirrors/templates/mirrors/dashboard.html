@@ -33,6 +33,9 @@
   .primary { background: var(--ink); color: #fff; border-color: var(--ink); }
   .danger { color: var(--accent); border-color: #f2c4cf; }
   /* Season filter tabs */
+  .customer-period { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+  .customer-period label { font-size:13px; font-weight:600; }
+  #c-custom-range[hidden] { display:none; }
   .season-tabs { display: flex; gap: 4px; background: #f0e8da; border-radius: 10px; padding: 3px; }
   .stab { font-size: 13px; padding: 5px 12px; border: none; background: transparent; border-radius: 7px; cursor: pointer; color: var(--muted); }
   .stab.active { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
@@ -68,7 +71,7 @@
   .pill.off { background: #f3eee8; color: var(--muted); }
   .pill.warn { background: #fdecef; color: var(--accent); align-self: flex-start; }
   .editor { display: grid; grid-template-columns: minmax(240px, 380px) 1fr; gap: 20px; }
-  .stage { position: relative; width: 100%; aspect-ratio: 4 / 5; background: #ddd center / 100% 100% no-repeat; border-radius: 12px; overflow: hidden; touch-action: none; user-select: none; }
+  .stage { position: relative; width: min(100%, calc(68vh * var(--artwork-ratio, .8))); aspect-ratio: var(--artwork-ratio, .8); background: #ddd center / contain no-repeat; border-radius: 12px; overflow: hidden; touch-action: none; user-select: none; }
   .stage.empty::after { content: "Upload artwork"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
   .box { position: absolute; border: 2px dashed; border-radius: 8px; cursor: move; display: flex; align-items: flex-start; justify-content: flex-start; }
   .box span { font-size: 11px; font-weight: 700; padding: 2px 6px; color: #fff; border-radius: 0 0 6px 0; pointer-events: none; }
@@ -246,7 +249,7 @@
     .bdetail:not([hidden]) { inset: 0; border-radius: 0; padding: 0 12px 20px; }
     .b-hero { height: 160px; margin: 0 -12px 12px; font-size: 21px; }
     .cust.pro .acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    dialog { width: calc(100% - 16px) !important; max-height: 90dvh; padding: 14px !important; }
+    dialog:not(.customer-detail) { width: calc(100% - 16px) !important; max-height: 90dvh; padding: 14px !important; }
     dialog table { display: block; overflow-x: auto; }
   }
   button.busy { opacity: .6; pointer-events: none; }
@@ -334,6 +337,119 @@
     aside a { padding: 8px 7px; font-size: 12.5px; }
     aside form button { padding: 6px 8px; font-size: 12px; }
   }
+  .customer-journey { margin:8px 0 16px; padding-inline-start:24px; }
+  .customer-journey li { padding-block:5px; }
+  .customer-journey time { display:block; color:var(--muted); font-size:12px; }
+  /* ── Customers v2 ── */
+  .c-header { display:flex; align-items:center; gap:12px; margin-bottom:18px; flex-wrap:wrap; }
+  .c-header h2 { margin:0; font-size:24px; font-weight:800; }
+  .c-count { font-size:13px; color:var(--muted); background:#f0e8da; padding:3px 10px; border-radius:99px; font-weight:600; }
+  .c-actions { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .c-view-toggle { display:flex; background:#f0e8da; border-radius:8px; padding:2px; gap:2px; }
+  .c-view-toggle button { border:none; background:transparent; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:14px; color:var(--muted); line-height:1; }
+  .c-view-toggle button.active { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .c-filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px; }
+  .c-filters > * { height:38px; }
+  .c-search { position:relative; flex:1; min-width:200px; max-width:360px; }
+  .c-search input { width:100%; padding:8px 10px 8px 34px; border:1px solid var(--line); border-radius:10px; background:#fff; font:inherit; font-size:14px; }
+  .c-search::before { content:"🔍"; position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:14px; pointer-events:none; }
+  .c-filter-pill { display:inline-flex; align-items:center; gap:4px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:#fff; font-size:13px; color:var(--ink); cursor:pointer; white-space:nowrap; }
+  .c-filter-pill:hover { border-color:#ccc; }
+  .c-filter-pill select { border:none; background:transparent; font:inherit; font-size:13px; cursor:pointer; outline:none; padding:0; color:var(--ink); }
+  /* Table view */
+  .c-table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:14px; background:#fff; }
+  .c-table { width:100%; border-collapse:collapse; font-size:13px; }
+  .c-table th { text-align:left; padding:12px 14px; font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; border-bottom:2px solid var(--line); background:#faf6ef; position:sticky; top:0; white-space:nowrap; }
+  .c-table td { padding:10px 14px; border-bottom:1px solid #f3ece0; vertical-align:middle; }
+  .c-table tr:last-child td { border-bottom:none; }
+  .c-table tr:hover td { background:#fdf9f2; }
+  .c-table .c-tbl-name { display:flex; align-items:center; gap:10px; min-width:180px; }
+  .c-tbl-avatar { width:36px; height:36px; border-radius:50%; object-fit:cover; background:#f0e8da; flex-shrink:0; }
+  .c-tbl-avatar.empty { display:grid; place-items:center; font-size:16px; color:var(--muted); }
+  .c-tbl-info b { display:block; font-size:14px; white-space:nowrap; }
+  .c-tbl-info span { color:var(--muted); font-size:12px; }
+  .c-tbl-bill { font-weight:800; color:#7a1631; font-size:15px; white-space:nowrap; }
+  .c-tbl-reward { display:inline-block; padding:3px 10px; border-radius:99px; background:linear-gradient(135deg,#7a1631,#d22856); color:#fff; font-size:11px; font-weight:700; white-space:nowrap; max-width:140px; overflow:hidden; text-overflow:ellipsis; }
+  .c-tbl-branch { display:inline-block; padding:2px 8px; border-radius:6px; background:#f0e8da; font-size:12px; color:#7a5a30; font-weight:600; white-space:nowrap; }
+  .c-tbl-stage { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; padding:3px 10px; border-radius:99px; white-space:nowrap; }
+  .c-tbl-stage.complete { background:#e9f6ec; color:#237a3b; }
+  .c-tbl-stage.partial { background:#fff4dc; color:#7a4a00; }
+  .c-tbl-stage.waiting { background:#fdecef; color:#b3261e; }
+  .c-tbl-actions { display:flex; gap:4px; }
+  .c-tbl-actions button, .c-tbl-actions a { padding:5px 10px; font-size:12px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; white-space:nowrap; }
+  .c-tbl-actions button:hover, .c-tbl-actions a:hover { background:#f7f3ea; }
+  .c-tbl-actions .primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .c-summary-bar { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-bottom:16px; }
+  .c-summary-item { padding:14px 16px; background:#fff; border:1px solid var(--line); border-radius:12px; }
+  .c-summary-item span { font-size:12px; color:var(--muted); display:block; }
+  .c-summary-item b { font-size:22px; display:block; margin-top:4px; }
+  .c-summary-item small { font-size:11px; color:var(--muted); }
+  @media (max-width:760px) {
+    .c-header { gap:8px; }
+    .c-filters { gap:6px; }
+    .c-search { min-width:0; max-width:none; flex-basis:100%; }
+    .c-summary-bar { grid-template-columns:1fr 1fr; gap:8px; }
+    .c-table-wrap { font-size:12px; }
+    .c-table th, .c-table td { padding:8px 10px; }
+  }
+
+  .customer-detail {
+    width: min(960px, calc(100% - 32px)); max-width: none;
+    max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line);
+    border-radius: 18px; color: var(--ink); background: var(--bg);
+    box-shadow: 0 24px 80px #17120d55;
+  }
+  .customer-detail::backdrop { background: rgb(23 18 13 / 65%); }
+  .customer-detail-header {
+    position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between;
+    align-items: flex-start; gap: 16px; padding: 20px 24px; color: #fff8ec;
+    background: var(--side);
+  }
+  .customer-detail-header h2 { margin: 0; font-size: clamp(19px, 4vw, 26px); overflow-wrap: anywhere; }
+  .customer-detail-header p { margin: 4px 0 0; color: var(--side-ink); font-size: 14px; }
+  .customer-detail-header button { flex: none; min-height: 44px; }
+  .customer-detail-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px; padding: 18px 24px 24px; align-items: start;
+  }
+  .customer-detail-card { padding: 16px; min-width: 0; }
+  .customer-detail-card h3 { margin: 0 0 12px; font-size: 16px; }
+  .customer-detail-card .hint { margin: 0; }
+  .customer-detail-amount { margin: 0 0 14px; font-size: 26px; font-weight: 750; }
+  .customer-detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+  .customer-detail-facts dt { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+  .customer-detail-facts dd { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .customer-detail-facts .wide { grid-column: 1 / -1; }
+  .customer-detail-invoice .row { justify-content: space-between; }
+  .customer-detail-invoice h3 { margin: 0; overflow-wrap: anywhere; }
+  .customer-detail-invoice .hint { margin-top: 12px; }
+  .customer-detail-preview {
+    display: block; margin-top: 12px; padding: 8px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg);
+  }
+  .customer-detail-preview img { display: block; width: 100%; height: 200px; object-fit: contain; }
+  .customer-detail .customer-journey {
+    list-style: none; margin: 4px 0 0 5px; padding: 0 0 0 16px;
+    border-left: 1px solid var(--line);
+  }
+  .customer-detail .customer-journey li { position: relative; padding: 0 0 12px; font-size: 14px; }
+  .customer-detail .customer-journey li:last-child { padding-bottom: 0; }
+  .customer-detail .customer-journey li::before {
+    content: ""; position: absolute; left: -21px; top: 5px; width: 9px; height: 9px;
+    border-radius: 50%; background: var(--gold);
+  }
+  .customer-detail .customer-journey time { margin-top: 2px; }
+  .customer-detail-media { display: flex; flex-wrap: wrap; gap: 10px; }
+  .customer-detail-media img { display: block; width: 92px; height: 128px; object-fit: cover; border-radius: 8px; }
+  .customer-detail-card ul { margin: 12px 0 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+  .customer-detail-source { grid-column: 1 / -1; }
+  .customer-detail-source summary { cursor: pointer; font-weight: 650; }
+  .customer-detail-source pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+  @media (max-width: 640px) {
+    .customer-detail { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+    .customer-detail-header { padding: 14px; }
+    .customer-detail-body { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -341,6 +457,7 @@
   <aside id="side-menu">
     <h1>SKY Karthigai Deepam</h1>
     <a href="#dashboard" data-view="dashboard">Dashboard</a>
+    <a href="#spin-items" data-view="spin-items">Spin wheel items</a>
     <a href="#mirrors" data-view="mirrors">Mirrors <span class="badge" id="nav-mirrors">–</span></a>
     <a href="#branches" data-view="branches">Branches <span class="badge" id="nav-branches">–</span></a>
     <a href="#share-instagram" data-view="share-instagram">Instagram sharing <span class="badge" id="nav-sh-instagram">–</span></a>
@@ -350,7 +467,6 @@
     <a href="#video-reviews" data-view="video-reviews">Video reviews <span class="badge" id="nav-video">–</span></a>
     <a href="#rejections" data-view="rejections">Rejections <span class="badge" id="nav-rejections">–</span></a>
     <a href="#server" data-view="server">Server status</a>
-    <a href="#spin-items" data-view="spin-items">Spin wheel items</a>
     <a href="#customers" data-view="customers">Customers <span class="badge" id="nav-customers">–</span></a>
     <div class="spacer"></div>
     <div class="user">Signed in as {{ request.user.get_username }}</div>
@@ -424,7 +540,7 @@
                 <div class="box selfie" data-rect="selfie"><span>SELFIE</span><div class="handle"></div></div>
                 <div class="box product" data-rect="product"><span>PRODUCT</span><div class="handle"></div></div>
               </div>
-              <p class="hint" style="margin-top:8px">Drag a box to place it on the theme. Drag the corner dot to resize it.</p>
+              <p class="hint" style="margin-top:8px">Drag the photo boxes to place them on the artwork. Drag the corners to resize them. Exports are 1080 × 1350.</p>
             </div>
             <div class="fields">
               <div class="two">
@@ -432,8 +548,9 @@
                 <label class="f">Slug (id)<input name="slug" maxlength="60" pattern="[-a-zA-Z0-9_]*" placeholder="auto"></label>
               </div>
               <label class="f">Subtitle<input name="subtitle" maxlength="160"></label>
-              <label class="f">Theme artwork (1080 × 1350 recommended)<input name="artwork" type="file" accept="image/*"></label>
-              <fieldset><legend>Selfie area (1080 × 1920 layout grid)</legend>
+              <label class="f">Theme artwork<input name="artwork" type="file" accept="image/jpeg,image/png,image/webp"></label>
+              <p class="hint" id="m-artwork-dimensions" role="status">JPG, PNG or WebP. The preview fits the uploaded artwork.</p>
+              <fieldset><legend>Selfie area (relative to artwork)</legend>
                 <div class="four" data-for="selfie">
                   <label class="f">X<input type="number" data-k="x"></label><label class="f">Y<input type="number" data-k="y"></label>
                   <label class="f">W<input type="number" data-k="w"></label><label class="f">H<input type="number" data-k="h"></label>
@@ -642,34 +759,49 @@
 
     <!-- Customers -->
     <section id="view-customers" hidden>
-      <div class="toolbar">
+      <div class="c-header">
         <h2>Customers</h2>
-        <div class="row">
-          <div class="season-tabs" id="cust-season">
-            <button class="stab active" data-season="">All</button>
-            <button class="stab kd" data-season="karthigai">🪔 Karthigai Deepam</button>
-            <button class="stab" data-season="other">Other</button>
+        <span class="c-count" id="c-total">0</span>
+        <div class="c-actions">
+          <div class="c-view-toggle" id="c-view-toggle">
+            <button data-view="table" class="active" title="Table view">☰</button>
+            <button data-view="cards" title="Card view">▦</button>
           </div>
-          <div class="date-bar">
-            <button class="dqbtn" id="c-today">Today</button>
-            <button class="dqbtn" id="c-week">This week</button>
-            <button class="dqbtn" id="c-month">This month</button>
-            <div class="date-range">
-              <input type="date" id="c-from" title="From date">
-              <span class="date-sep">→</span>
-              <input type="date" id="c-to" title="To date">
-            </div>
-            <button class="dqbtn" id="c-clear-date" style="display:none">✕ Clear</button>
-          </div>
-          <select id="c-status"><option value="">All customers</option><option value="1">Abandoned</option></select>
-          <input id="c-q" placeholder="Search name, phone, IMEI or invoice">
-          <a class="btn" id="c-export-btn" href="/api/admin/customers/export/" download>Export CSV</a>
-          <select id="c-branch"><option value="">All branches</option></select>
-          <select id="c-mirror"><option value="">All mirrors</option></select>
+          <a class="btn" id="c-export-btn" href="/api/admin/customers/export/" download>⬇ Export</a>
         </div>
       </div>
-      <div class="cgrid" id="c-grid"></div>
-
+      <div class="c-summary-bar" id="c-summary"></div>
+      <div class="c-filters">
+        <div class="c-search"><input id="c-q" placeholder="Search name, phone, IMEI or invoice…"></div>
+        <label class="c-filter-pill"><select id="c-period">
+          <option value="">All dates</option>
+          <option value="today">Today</option>
+          <option value="karthigai">🪔 Karthigai Deepam</option>
+          <option value="custom">Custom range</option>
+          <option value="other">Other mirrors</option>
+        </select></label>
+        <span id="c-custom-range" hidden style="display:contents">
+          <input type="date" id="c-from" style="height:38px">
+          <input type="date" id="c-to" style="height:38px">
+          <button type="button" id="c-apply-range" style="height:38px">Apply</button>
+        </span>
+        <label class="c-filter-pill"><select id="c-branch"><option value="">All branches</option></select></label>
+        <label class="c-filter-pill"><select id="c-mirror"><option value="">All mirrors</option></select></label>
+        <label class="c-filter-pill"><select id="c-status"><option value="">All statuses</option><option value="1">Abandoned</option></select></label>
+      </div>
+      <div id="c-table-view">
+        <div class="c-table-wrap">
+          <table class="c-table">
+            <thead><tr>
+              <th>Customer</th><th>Branch</th><th>Product</th><th>Bill</th><th>Gift</th><th>Status</th><th>Date</th><th></th>
+            </tr></thead>
+            <tbody id="c-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="c-card-view" hidden>
+        <div class="cgrid" id="c-grid"></div>
+      </div>
     </section>
   </main>
 </div>
@@ -825,6 +957,8 @@
   // ---------------- Mirrors ----------------
   let mirrors = [], current = null, rects = {}, artworkFile = null;
   const form = $("#m-form"), stage = $("#stage");
+  const artworkDimensions = $("#m-artwork-dimensions");
+  let previewRevision = 0, artworkObjectURL = null, artworkPending = false;
   const mirrorVisibility = $("#m-visibility");
 
   async function loadMirrors() {
@@ -893,7 +1027,7 @@
     drawBoxes(); renderList();
   }
 
-  function closeEditor() { current = null; $("#m-editor").hidden = true; renderList(); }
+  function closeEditor() { current = null; setStageImage(null); $("#m-editor").hidden = true; renderList(); }
 
   $("#m-new").addEventListener("click", () => {
     current = null; artworkFile = null;
@@ -909,14 +1043,45 @@
     drawBoxes(); renderList(); form.elements.namedItem("name").focus();
   });
 
-  function setStageImage(url) {
-    stage.style.backgroundImage = url ? `url("${url}")` : "";
-    stage.classList.toggle("empty", !url);
+  function setStageImage(url, file = null) {
+    const revision = ++previewRevision;
+    if (artworkObjectURL) URL.revokeObjectURL(artworkObjectURL);
+    artworkObjectURL = file ? url : null;
+    artworkPending = Boolean(file);
+    stage.style.backgroundImage = "";
+    stage.style.removeProperty("--artwork-ratio");
+    stage.classList.add("empty");
+    artworkDimensions.textContent = url ? "Reading artwork dimensions…" : "JPG, PNG or WebP. The preview fits the uploaded artwork.";
+    if (!url) return;
+
+    const image = new Image();
+    image.onload = () => {
+      if (revision !== previewRevision) return;
+      artworkPending = false;
+      stage.style.setProperty("--artwork-ratio", image.naturalWidth / image.naturalHeight);
+      stage.style.backgroundImage = `url(${JSON.stringify(url)})`;
+      stage.classList.remove("empty");
+      artworkDimensions.textContent = `${image.naturalWidth} × ${image.naturalHeight} px`;
+    };
+    image.onerror = () => {
+      if (revision !== previewRevision) return;
+      artworkPending = false;
+      if (file) {
+        artworkFile = null;
+        form.artwork.value = "";
+        setStageImage(current?.artwork ?? null);
+        toast("This artwork couldn’t be opened. Choose a JPG, PNG or WebP file.", true);
+      } else {
+        artworkDimensions.textContent = "The artwork preview could not be loaded.";
+      }
+    };
+    image.src = url;
   }
 
   form.artwork.addEventListener("change", () => {
     artworkFile = form.artwork.files[0] || null;
-    if (artworkFile) setStageImage(URL.createObjectURL(artworkFile));
+    if (artworkFile) setStageImage(URL.createObjectURL(artworkFile), artworkFile);
+    else setStageImage(current?.artwork ?? null);
   });
 
   function clampRect(r) {
@@ -969,6 +1134,7 @@
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (artworkPending) return toast("Wait for the artwork preview to finish loading.", true);
     if (!current && !artworkFile) return toast("Upload the theme artwork first", true);
     const fd = new FormData();
     for (const k of ["name", "slug", "subtitle", "bg", "ink", "gold", "accent"]) fd.append(k, form.elements.namedItem(k).value);
@@ -1129,7 +1295,6 @@
     return { from: () => fromIn.value, to: () => toIn.value };
   }
 
-  const cDateFilter = setupDateFilter({ prefix: "c", onApply: () => loadCustomers(true).catch((e) => toast(e.message, true)) });
   const vrDateFilter = setupDateFilter({ prefix: "vr", onApply: () => { vrPage = 1; loadVideoReviews().catch((e) => toast(e.message, true)); } });
 
   let vrPage = 1;
@@ -1247,12 +1412,13 @@
     siForm.id.value = "";
     $("#si-save").textContent = "Add gift";
     $("#si-cancel").hidden = true;
-    siPicture = "";
+    siClearPicture();
     siDraw();
   }
   let siItems = [];
   const SI_COLORS = ["#d22856", "#d6a447", "#7a1631", "#f3cf7a"];
   function siEdit(i) {
+    siClearPicture();
     siForm.id.value = i.id;
     siForm.name.value = i.name;
     siForm.min_bill.value = Number(i.min_bill);
@@ -1266,6 +1432,11 @@
   }
   // The saved gifts with the form's unsaved changes on top, for the live wheel.
   let siPicture = "";
+  function siClearPicture() {
+    siForm.image.value = "";
+    if (siPicture) URL.revokeObjectURL(siPicture);
+    siPicture = "";
+  }
   function siDraft() {
     const id = siForm.id.value, name = siForm.name.value.trim();
     if (!id && !name) return siItems;
@@ -1329,7 +1500,7 @@
   });
   $("#si-new").addEventListener("click", () => { siReset(); siForm.name.focus(); });
   async function loadSpinItems() {
-    siItems = await api("spin-items/");
+    siItems = await api("spin-items/", { fresh: true, loader: true });
     siDraw();
     const list = $("#si-list");
     list.innerHTML = siItems.length ? "" : `<div class="empty-note">No gifts yet. Add the first one above.</div>`;
@@ -1362,7 +1533,9 @@
     if (siForm.image.files[0]) body.append("image", siForm.image.files[0]);
     try {
       await api(id ? `spin-items/${id}/` : "spin-items/", { method: id ? "PATCH" : "POST", body });
-      toast("Saved"); siReset(); loadSpinItems();
+      toast(id ? "Gift saved" : "Gift added");
+      siReset();
+      await loadSpinItems();
     } catch (err) { toast(err.message, true); }
   });
 
@@ -1460,36 +1633,111 @@
     paginate(list);
   }
   const EVENTS = { ...FUNNEL, follow_opened: "Opened our Instagram to follow", follow_proof_sent: "Uploaded Instagram follow screenshot", follow_verified: "Instagram follow verified", follow_rejected: "Instagram follow rejected", whatsapp_verified: "WhatsApp Status verified", whatsapp_rejected: "WhatsApp Status rejected", google_review_opened: "Opened the Google review page", share_opened_instagram: "Opened Instagram", share_opened_facebook: "Opened Facebook", share_opened_whatsapp: "Opened WhatsApp", share_opened_more: "Opened share sheet", posted_instagram: "Posted on Instagram (link checked)", posted_whatsapp: "Posted on WhatsApp Status (confirmed)", gift_unlocked: "🎁 Gift unlocked — collect at store", posted_facebook: "Posted on Facebook (link)", profile_instagram: "Gave Instagram ID", profile_facebook: "Gave Facebook profile", terms_accepted: "Terms accepted", reviewed: "Rated the visit", checked: "Purchase checked", whatsapp_sent: "WhatsApp link sent", link_opened: "Link opened", poster_saved: "Poster made", shared_instagram: "Shared: Instagram", shared_facebook: "Shared: Facebook", shared_whatsapp: "Shared: WhatsApp", shared_more: "Shared: other" };
-  // The journey as a railway: a train runs down the line, lighting each station
-  // as it arrives. Repeats of a step (two opens) share one station.
-  const STATION_MS = 550;
+  Object.assign(EVENTS, {
+    spun: "Wheel spins",
+    returned_whatsapp: "Came back after WhatsApp",
+    returned_instagram: "Came back after Instagram",
+    returned_facebook: "Came back after Facebook",
+    instagram_proof_sent: "Uploaded Instagram post screenshot",
+    more_proof_sent: "Uploaded a share screenshot (other app)",
+  });
+  const journeyDate = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+  });
   function journeyTrack(events) {
-    const stops = [];
-    for (const e of events) {
-      const last = stops[stops.length - 1];
-      if (last && last.kind === e.kind) last.times++;
-      else stops.push({ kind: e.kind, at: e.created_at, times: 1 });
+    const entries = [];
+    for (const event of [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id)) {
+      const date = journeyDate.format(new Date(event.created_at));
+      const previous = entries.at(-1);
+      if (event.kind === "link_opened" && previous?.kind === event.kind && previous.date === date) {
+        previous.count += 1;
+      } else {
+        entries.push({ kind: event.kind, date, timestamp: event.created_at, count: 1 });
+      }
     }
-    if (!stops.length) return `<p class="hint">No steps yet.</p>`;
-    const ride = stops.length * STATION_MS;
-    return `<ol class="track" style="--ride:${ride}ms;--stops:${stops.length}">
-      <span class="track-train" aria-hidden="true">🚆</span>
-      ${stops.map((st, i) => `<li style="animation-delay:${i * STATION_MS}ms"><i></i><div><b>${esc(EVENTS[st.kind] || st.kind)}${st.times > 1 ? ` <small>×${st.times}</small>` : ""}</b>
-        <span>${new Date(st.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span></div></li>`).join("")}
-    </ol>`;
+    if (!entries.length) return `<p class="hint">No steps yet.</p>`;
+    return `<ol class="customer-journey">${entries.map((entry) => `<li><b>${esc(EVENTS[entry.kind] || entry.kind)}${entry.count > 1 ? ` ×${entry.count}` : ""}</b> <time datetime="${esc(entry.timestamp)}">${esc(entry.date)}</time></li>`).join("")}</ol>`;
+  }
+  function customerInvoiceLink(c) {
+    return c.invoice_image ? `<a class="btn" href="/api/admin/customers/${encodeURIComponent(c.id)}/invoice-pdf/" target="_blank" rel="noopener">View invoice PDF</a>` : "";
   }
   async function customerDetail(id) {
     const c = await api(`customers/${id}/`);
-    const row = (k, v) => `<tr><th style="text-align:left;padding:4px 12px 4px 0">${k}</th><td>${esc(v ?? "—")}</td></tr>`;
-    const pics = [["Invoice", c.invoice_image], ["Selfie", c.selfie], ["Poster", c.poster]].filter((p) => p[1]);
+    const fact = (label, value, wide = false) =>
+      `<div${wide ? ' class="wide"' : ""}><dt>${label}</dt><dd>${esc(value === "" || value == null ? "—" : value)}</dd></div>`;
+    const pics = [["Selfie", c.selfie], ["Poster", c.poster]].filter(([, url]) => url);
+    const bill = c.bill_value == null || c.bill_value === "" ? "—" :
+      Number(c.bill_value).toLocaleString("en-IN", { style: "currency", currency: "INR" });
+    const rewardChecks = c.progress
+      ? `Post link ${c.progress.instagram_post ? "✓" : "✕"} · Follow ${c.progress.instagram_follow || "✕"} · WhatsApp ${c.progress.whatsapp_status || "✕"} · Google review ${c.progress.google_review_opened ? "opened" : "—"}${c.progress.ready ? " · Gift ready" : ""}`
+      : "";
     const d = document.createElement("dialog");
-    d.style.cssText = "max-width:640px;width:calc(100% - 32px);border:0;border-radius:12px";
-    d.innerHTML = `<div class="toolbar"><b>${esc(c.name || c.phone)}</b><button class="btn">Close</button></div>
-      <table>${row("Phone", c.phone)}${row("Mail", c.email)}${row("Branch", c.branch_name)}${row("Product", c.product_details)}${row("IMEI", c.imei)}${row("Invoice no.", c.invoice_number)}${row("Bill value", c.bill_value)}${row("Reward", c.reward)}${row("Rating", c.rating ? c.rating + " / 5" : "")}${row("Terms accepted", c.terms_accepted_at ? new Date(c.terms_accepted_at).toLocaleString() : "Not yet")}${row("Video review", c.video_review ? "Yes, will make one" : "No")}${row("Instagram", c.instagram_id ? "@" + c.instagram_id : "")}${row("Reward checks", c.progress ? `Post link ${c.progress.instagram_post ? "✓" : "✕"} · Follow ${c.progress.instagram_follow || "✕"} · WhatsApp ${c.progress.whatsapp_status || "✕"} · Google review ${c.progress.google_review_opened ? "opened" : "—"}${c.progress.ready ? " → 🎁 ready" : ""}` : "")}${row("Facebook", c.facebook_profile)}${row("Review", c.review)}${row("Mirror", c.mirror_name)}${row("Photo sharpness", c.blur_score)}${row("Link", c.link)}${row("Link version", c.link_version)}</table>
-      <div class="row" style="flex-wrap:wrap;gap:8px;margin:12px 0">${pics.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${n}" style="height:160px;border-radius:8px"></a>`).join("")}</div>
-      ${c.posts && c.posts.length ? `<b>Posts (proof submitted)</b><ul>${c.posts.map((p) => `<li>${esc(p.platform)}: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a></li>`).join("")}</ul>` : ""}
-      <b>Journey</b>${journeyTrack(c.events)}
-      <details><summary>Text read from invoice</summary><pre style="white-space:pre-wrap">${esc(c.ocr_text)}</pre></details>`;
+    d.className = "customer-detail";
+    d.setAttribute("aria-labelledby", "customer-detail-title");
+    d.innerHTML = `
+      <header class="customer-detail-header">
+        <div>
+          <h2 id="customer-detail-title">${esc(c.name || c.phone || "Customer")}</h2>
+          ${c.phone ? `<p>${esc(c.phone)}</p>` : ""}
+        </div>
+        <button type="button" autofocus>Close</button>
+      </header>
+      <div class="customer-detail-body">
+        <section class="card customer-detail-card">
+          <h3>Purchase details</h3>
+          <p class="customer-detail-amount" aria-label="Bill value">${esc(bill)}</p>
+          <dl class="customer-detail-facts">
+            ${fact("Product", c.product_details, true)}
+            ${fact("Invoice number", c.invoice_number)}
+            ${fact("Branch", c.branch_name)}
+            ${fact("IMEI", c.imei)}
+            ${fact("Mail ID", c.email)}
+          </dl>
+        </section>
+        <section class="card customer-detail-card customer-detail-invoice">
+          <div class="row"><h3>Invoice</h3>${customerInvoiceLink(c)}</div>
+          ${c.invoice_image
+            ? `<a class="customer-detail-preview" href="/api/admin/customers/${encodeURIComponent(c.id)}/invoice-pdf/" target="_blank" rel="noopener" aria-label="Open invoice PDF"><img src="${esc(c.invoice_image)}" alt="Invoice preview"></a>`
+            : `<p class="hint">No invoice file saved for this customer.</p>`}
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Journey</h3>
+          ${journeyTrack(c.events ?? [])}
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Reward and feedback</h3>
+          <dl class="customer-detail-facts">
+            ${fact("Reward", c.reward)}
+            ${fact("Rating", c.rating ? c.rating + " / 5" : "")}
+            ${fact("Terms accepted", c.terms_accepted_at ? journeyDate.format(new Date(c.terms_accepted_at)) : "Not yet")}
+            ${fact("Video review", c.video_review ? "Yes, will make one" : "No")}
+            ${fact("Instagram", c.instagram_id ? "@" + c.instagram_id : "")}
+            ${fact("Facebook", c.facebook_profile)}
+            ${fact("Reward checks", rewardChecks, true)}
+            ${fact("Review", c.review, true)}
+          </dl>
+        </section>
+        <section class="card customer-detail-card">
+          <h3>Studio and customer link</h3>
+          <dl class="customer-detail-facts">
+            ${fact("Mirror", c.mirror_name)}
+            ${fact("Photo sharpness", c.blur_score)}
+            ${fact("Link", c.link, true)}
+            ${fact("Link version", c.link_version)}
+          </dl>
+        </section>
+        ${pics.length || c.posts?.length ? `
+          <section class="card customer-detail-card">
+            <h3>Photos and submitted posts</h3>
+            ${pics.length ? `<div class="customer-detail-media">${pics.map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="${name}" loading="lazy"></a>`).join("")}</div>` : ""}
+            ${c.posts?.length ? `<ul>${c.posts.map((post) => `<li>${esc(post.platform)}: <a href="${esc(post.url)}" target="_blank" rel="noopener">${esc(post.url)}</a></li>`).join("")}</ul>` : ""}
+          </section>` : ""}
+        <details class="card customer-detail-card customer-detail-source">
+          <summary>Text read from invoice</summary>
+          ${c.ocr_text ? `<pre>${esc(c.ocr_text)}</pre>` : `<p>No invoice text saved.</p>`}
+        </details>
+      </div>`;
     $("button", d).addEventListener("click", () => d.close());
     d.addEventListener("close", () => d.remove());
     document.body.appendChild(d);
@@ -1523,7 +1771,7 @@
           <dt>Date</dt><dd>${new Date(c.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</dd>
         </dl>
       </div>
-      <div class="acts"><button class="details primary">Details</button>${c.poster ? `<a class="btn" href="${esc(c.poster)}" download>Poster</a>` : ""}
+      <div class="acts"><button class="details primary">Details</button>${customerInvoiceLink(c)}${c.poster ? `<a class="btn" href="${esc(c.poster)}" download>Poster</a>` : ""}
         ${c.selfie ? `<a class="btn" href="${esc(c.selfie)}" download>Selfie</a>` : ""}
         <button class="danger">Delete</button></div>`;
     $("button.details", el).addEventListener("click", () => customerDetail(c.id).catch((e) => toast(e.message, true)));
@@ -1534,7 +1782,9 @@
     });
     return el;
   }
-  let cPage = 1, cTimer;
+  let cPage = 1, cTimer, cLoad = 0;
+  let customerRange = {};
+  let cViewMode = "table";
   // Season filter state shared by dashboard and customers views.
   let activeSeason = "";
   function setupSeasonTabs(containerId, onChange) {
@@ -1549,10 +1799,47 @@
     }
   }
 
+  // View toggle
+  for (const btn of $$("#c-view-toggle button")) {
+    btn.addEventListener("click", () => {
+      cViewMode = btn.dataset.view;
+      for (const b of $$("#c-view-toggle button")) b.classList.toggle("active", b === btn);
+      $("#c-table-view").hidden = cViewMode !== "table";
+      $("#c-card-view").hidden = cViewMode !== "cards";
+      loadCustomers(false).catch((e) => toast(e.message, true));
+    });
+  }
+
+  function customerStage(c) {
+    if (c.poster) return { label: "✓ Complete", cls: "complete" };
+    if (c.reward) return { label: "🎁 Spun", cls: "partial" };
+    if (c.stage === "checked") return { label: "⏳ Link not sent", cls: "waiting" };
+    return { label: "● In progress", cls: "partial" };
+  }
+
+  function renderTableRow(c) {
+    const tr = document.createElement("tr");
+    const rs = (v) => "₹" + Number(v).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+    const st = customerStage(c);
+    const avatar = c.selfie_thumb || c.selfie;
+    tr.innerHTML = `<td><div class="c-tbl-name">${avatar ? `<img class="c-tbl-avatar" src="${esc(avatar)}" alt="" loading="lazy">` : `<div class="c-tbl-avatar empty">👤</div>`}<div class="c-tbl-info"><b>${esc(c.name || "Guest #" + c.id)}</b><span>${esc(c.phone || "")}</span></div></div></td>
+      <td>${c.branch_name ? `<span class="c-tbl-branch">${esc(c.branch_name)}</span>` : `<span style="color:var(--muted)">—</span>`}</td>
+      <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.product_details || "")}">${esc(c.product_details || "—")}</td>
+      <td>${c.bill_value ? `<span class="c-tbl-bill">${rs(c.bill_value)}</span>` : "—"}</td>
+      <td>${c.reward ? `<span class="c-tbl-reward">${esc(rewardLabel(c.reward))}</span>` : "—"}</td>
+      <td><span class="c-tbl-stage ${st.cls}">${st.label}</span></td>
+      <td style="white-space:nowrap;color:var(--muted);font-size:12px">${new Date(c.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</td>
+      <td><div class="c-tbl-actions"><button class="primary c-detail">View</button>${c.poster ? `<a href="${esc(c.poster)}" download title="Download poster">⬇</a>` : ""}</div></td>`;
+    $(".c-detail", tr).addEventListener("click", () => customerDetail(c.id).catch((e) => toast(e.message, true)));
+    return tr;
+  }
+
   async function loadCustomers(reset) {
+    const load = ++cLoad;
     if (reset) {
-      cPage = 1; $("#c-grid").innerHTML = "";
+      cPage = 1; $("#c-grid").innerHTML = ""; $("#c-tbody").innerHTML = "";
       const [ms, bs] = await Promise.all([api("mirrors/"), api("branches/")]);
+      if (load !== cLoad) return;
       const sel = $("#c-mirror"), keep = sel.value;
       sel.innerHTML = `<option value="">All mirrors</option>` + ms.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
       sel.value = keep;
@@ -1565,17 +1852,46 @@
     if ($("#c-mirror").value) params.set("mirror", $("#c-mirror").value);
     if ($("#c-branch").value) params.set("branch", $("#c-branch").value);
     if ($("#c-status").value) params.set("abandoned", "1");
-    if (activeSeason) params.set("season", activeSeason);
-    if (cDateFilter.from()) params.set("date_from", cDateFilter.from());
-    if (cDateFilter.to()) params.set("date_to", cDateFilter.to());
-    // Update export link to include current filters.
-    const exportUrl = "/api/admin/customers/export/?" + params;
-    const expBtn = $("#c-export-btn");
-    if (expBtn) expBtn.href = exportUrl;
+    const period = $("#c-period").value;
+    if (period === "today") params.set("period", "today");
+    if (period === "karthigai" || period === "other") params.set("season", period);
+    if (period === "custom") {
+      if (customerRange.from) params.set("date_from", customerRange.from);
+      if (customerRange.to) params.set("date_to", customerRange.to);
+    }
+    $("#c-export-btn").href = "/api/admin/customers/export/?" + params;
     const data = await api("customers/?" + params);
+    if (load !== cLoad) return;
     $("#nav-customers").textContent = data.count;
+    $("#c-total").textContent = data.count + " total";
+
+    // Summary bar
+    const stats = data.summary || {};
+    if (stats.total !== undefined) {
+      $("#c-summary").innerHTML = `<div class="c-summary-item"><span>Total</span><b>${stats.total}</b></div>
+        <div class="c-summary-item"><span>Today</span><b>${stats.today || 0}</b></div>
+        <div class="c-summary-item"><span>Total Sales</span><b>₹${Number(stats.sales || 0).toLocaleString("en-IN")}</b></div>
+        <div class="c-summary-item"><span>Gifts Given</span><b>${stats.gifts || 0}</b></div>
+        <div class="c-summary-item"><span>Posters Made</span><b>${stats.posters || 0}</b></div>`;
+    }
+
+    // Table view
+    const tbody = $("#c-tbody");
+    tbody.innerHTML = "";
+    if (!data.results.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-note">No customers found.</td></tr>`;
+    } else {
+      for (const c of data.results) tbody.appendChild(renderTableRow(c));
+    }
+    const tableContainer = $("#c-table-view");
+    pagerNav(tableContainer, cPage, Math.ceil(data.count / PER_PAGE), (n) => {
+      cPage = n;
+      loadCustomers(false).catch((e) => toast(e.message, true));
+    });
+
+    // Card view
     const grid = $("#c-grid");
-    grid.innerHTML = data.results.length ? "" : `<div class="empty-note">No customers yet. Selfies appear here when someone exports a poster in the studio.</div>`;
+    grid.innerHTML = data.results.length ? "" : `<div class="empty-note">No customers yet.</div>`;
     for (const c of data.results) grid.appendChild(customerCard(c));
     pagerNav(grid, cPage, Math.ceil(data.count / PER_PAGE), (n) => {
       cPage = n;
@@ -1583,11 +1899,22 @@
     });
   }
 
-  setupSeasonTabs("cust-season", () => loadCustomers(true).catch((e) => toast(e.message, true)));
-  $("#c-status").addEventListener("change", () => loadCustomers(true).catch((e) => toast(e.message, true)));
-  $("#c-mirror").addEventListener("change", () => loadCustomers(true).catch((e) => toast(e.message, true)));
-  $("#c-branch").addEventListener("change", () => loadCustomers(true).catch((e) => toast(e.message, true)));
-  $("#c-q").addEventListener("input", () => { clearTimeout(cTimer); cTimer = setTimeout(() => loadCustomers(true).catch((e) => toast(e.message, true)), 300); });
+  const reloadCustomers = () => loadCustomers(true).catch((e) => toast(e.message, true));
+  $("#c-period").addEventListener("change", () => {
+    const custom = $("#c-period").value === "custom";
+    $("#c-custom-range").hidden = !custom;
+    if (!custom) reloadCustomers();
+  });
+  $("#c-apply-range").addEventListener("click", () => {
+    const from = $("#c-from").value, to = $("#c-to").value;
+    if (from && to && from > to) return toast("To date must be on or after From date.", true);
+    customerRange = { from, to };
+    reloadCustomers();
+  });
+  $("#c-status").addEventListener("change", reloadCustomers);
+  $("#c-mirror").addEventListener("change", reloadCustomers);
+  $("#c-branch").addEventListener("change", reloadCustomers);
+  $("#c-q").addEventListener("input", () => { clearTimeout(cTimer); cTimer = setTimeout(reloadCustomers, 300); });
 
   // ---------------- Branches ----------------
   let branches = [], branch = null, bPage = 1;

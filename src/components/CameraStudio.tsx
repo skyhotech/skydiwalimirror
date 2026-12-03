@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Camera,
   Instagram,
@@ -23,13 +23,8 @@ import {
   looksBlank,
 } from "../lib/images";
 import { instagramCaption, copyCaption } from "../lib/sharing";
-import {
-  instagramReady,
-  renderInstagramPost,
-  POST_HEIGHT,
-  HEADER,
-} from "../lib/instagram";
-import { frameAsset } from "../lib/frameAssets";
+import { renderPoster, WIDTH, HEIGHT, fitPosterArtwork, positionOnArtwork } from "../lib/renderer";
+import { frameAsset, subscribeFrames } from "../lib/frameAssets";
 import { getTemplate, templates } from "../templates";
 import { Poster } from "./Poster";
 import { Templates } from "./Templates";
@@ -49,7 +44,7 @@ const AUTO_GESTURES: Record<string, string> = {
   Thumb_Up: "👍 Thumbs up!",
   Open_Palm: "✋ High five!",
 };
-export default function CameraStudio() {
+export default function CameraStudio({ linked = false }: { linked?: boolean }) {
   const s = useStudio(),
     product = s.step === "product";
   const [closed, setClosed] = useState(false),
@@ -129,6 +124,12 @@ export default function CameraStudio() {
       s.products.map((p) => p.label),
     ),
     filename = `SKY-Diwali-${s.template}`;
+  const artworkImage = useSyncExternalStore(subscribeFrames, () => frameAsset(template).image);
+  const productArea = positionOnArtwork(
+    template.product,
+    fitPosterArtwork(artworkImage?.naturalWidth || WIDTH, artworkImage?.naturalHeight || HEIGHT),
+  );
+
   // Only ever called from a tap: phones open the share sheet (and allow the
   // Instagram fallback tab) only straight after one.
   async function post(blob: Blob, text: string) {
@@ -223,7 +224,7 @@ export default function CameraStudio() {
       camera.stop();
       setCompleted(true);
       // First product unlocks the prize wheel; its result goes on the poster.
-      if (!useStudio.getState().reward) {
+      if (!linked && !useStudio.getState().reward) {
         setSpinOpen(true);
         setMessage("Spin the wheel for your free gift!");
         return;
@@ -257,12 +258,11 @@ export default function CameraStudio() {
     if (frameAsset(getTemplate(current.template)).status !== "ready")
       throw new Error("The frame is still loading. Please try again.");
     const c = document.createElement("canvas");
-    await instagramReady();
-    c.width = 1080;
-    c.height = POST_HEIGHT;
+    c.width = WIDTH;
+    c.height = HEIGHT;
     const ctx = c.getContext("2d");
     if (!ctx) throw new Error("Could not prepare your poster. Try again.");
-    renderInstagramPost(ctx, {
+    renderPoster(ctx, {
       template: getTemplate(current.template),
       selfie: current.selfie,
       products: current.products,
@@ -275,7 +275,8 @@ export default function CameraStudio() {
     const blob = await canvasBlob(c, "image/jpeg", 0.92);
     c.width = c.height = 1;
     setPoster(blob);
-    s.setSavedPoster(blob);
+    if (linked) useStudio.setState({ savedPoster: blob });
+    else s.setSavedPoster(blob);
     // No automatic share here (it isn't a tap, so phones would refuse it):
     // the customer taps Post on Instagram, which opens the share sheet.
     setMessage("Your poster is ready! Tap Post on Instagram to share it.");
@@ -329,7 +330,6 @@ export default function CameraStudio() {
             className="hidden-video"
           />
           <Poster
-            chrome
             live={camera.ready && !completed}
             state={{
               template,
@@ -381,18 +381,22 @@ export default function CameraStudio() {
             </div>
           )}
           {product && !completed && (
-            <div
-              className="inline-product-hint"
-              style={{
-                left: `${template.product.x / 10.8}%`,
-                top: `${((HEADER + template.product.y) / POST_HEIGHT) * 100}%`,
-                width: `${template.product.w / 10.8}%`,
-              }}
-            >
-              <Camera size={12} />
-              {camera.ready
-                ? "Point at your purchase"
-                : "Opening product camera…"}
+            <div className="poster-product-overlay">
+              <div className="poster-product-coordinates">
+                <div
+                  className="inline-product-hint"
+                  style={{
+                    left: `${(productArea.x / WIDTH) * 100}%`,
+                    top: `${(productArea.y / HEIGHT) * 100}%`,
+                    width: `${(productArea.w / WIDTH) * 100}%`,
+                  }}
+                >
+                  <Camera size={12} />
+                  {camera.ready
+                    ? "Point at your purchase"
+                    : "Opening product camera…"}
+                </div>
+              </div>
             </div>
           )}
           <button
@@ -400,8 +404,8 @@ export default function CameraStudio() {
               completed && poster && !busy ? " ready-to-share" : ""
             }`}
             aria-label={
-              product && !completed
-                ? "Capture product and post on Instagram"
+              linked ? (product ? "Capture product" : "Take selfie")
+                : product && !completed ? "Capture product and post on Instagram"
                 : "Post on Instagram"
             }
             disabled={
@@ -415,8 +419,8 @@ export default function CameraStudio() {
               {busy
                 ? "Preparing…"
                 : product && !completed
-                  ? "Capture product & post"
-                  : "Post on Instagram"}
+                  ? linked ? "Capture product" : "Capture product & post"
+                  : linked ? "Take selfie" : "Post on Instagram"}
             </span>
           </button>
           {!completed && (
@@ -459,7 +463,7 @@ export default function CameraStudio() {
               : camera.ready
                 ? product
                   ? "Selfie saved. Capture your purchase in the small box."
-                  : "Tap Post on Instagram to take your selfie."
+                  : linked ? "Tap Take selfie to make your poster." : "Tap Post on Instagram to take your selfie."
                 : closed
                   ? "Camera paused. Tap the camera icon to resume."
                   : "Starting camera…")}

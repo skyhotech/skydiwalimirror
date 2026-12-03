@@ -11,6 +11,7 @@ router.register("branches", views.BranchViewSet, basename="admin-branch")
 router.register("spin-items", views.SpinItemViewSet, basename="admin-spin-item")
 
 api_urlpatterns = [
+    path("spin-items/<slug:slug>/image/<str:filename>/", views.spin_item_image, name="spin-item-image"),
     path("mirrors/", views.PublicMirrorList.as_view(), name="public-mirrors"),
     path("mirrors/stream/", views.mirror_stream, name="public-mirrors-stream"),
     path("mirrors/version/", views.PublicMirrorVersion.as_view(), name="public-mirrors-version"),
@@ -23,6 +24,8 @@ api_urlpatterns = [
     path("customers/review/", views.CustomerReview.as_view(), name="customer-review"),
     path("live/", views.LivePing.as_view(), name="live-ping"),
     path("client-error/", views.ClientError.as_view(), name="client-error"),
+    path("customers/instagram-proof/", views.CustomerProof.as_view(), {"kind": "instagram"}, name="customer-instagram-proof"),
+    path("customers/more-proof/", views.CustomerProof.as_view(), {"kind": "more"}, name="customer-more-proof"),
     path("customers/whatsapp-proof/", views.CustomerProof.as_view(), {"kind": "whatsapp"}, name="customer-whatsapp-proof"),
     path("customers/follow-proof/", views.CustomerProof.as_view(), {"kind": "follow"}, name="customer-follow-proof"),
     path("admin/customers/<int:pk>/whatsapp-verify/", views.verify_proof, {"kind": "whatsapp"}, name="admin-whatsapp-verify"),

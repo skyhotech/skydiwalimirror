@@ -1,5 +1,7 @@
+from decimal import Decimal
 from pathlib import Path
 from django.conf import settings
+from django.urls import reverse
 from rest_framework import serializers
 
 import re
@@ -134,6 +136,14 @@ BUILT_IN_GIFTS = {
 }
 
 
+def spin_item_image(item):
+    if item.image:
+        return reverse("spin-item-image", kwargs={"slug": item.slug, "filename": Path(item.image.name).name})
+    if item.slug in BUILT_IN_GIFTS:
+        return f"/static/mirrors/rewards/{item.slug}.webp"
+    return ""
+
+
 class SpinItemSerializer(serializers.ModelSerializer):
     def validate(self, data):
         low = data.get("min_bill", getattr(self.instance, "min_bill", 0))
@@ -146,10 +156,8 @@ class SpinItemSerializer(serializers.ModelSerializer):
         return _limit_size(image) if image else image
 
     def to_representation(self, obj):
-        data = _local_images(super().to_representation(obj))
-        # The starting gifts use the pictures that ship with the code.
-        if not data["image"] and obj.slug in BUILT_IN_GIFTS:
-            data["image"] = f"/static/mirrors/rewards/{obj.slug}.webp"
+        data = super().to_representation(obj)
+        data["image"] = spin_item_image(obj)
         return data
 
     class Meta:
@@ -161,7 +169,7 @@ class SpinItemSerializer(serializers.ModelSerializer):
 def wheel_items(items):
     """What the customer's wheel shows."""
     return [
-        {"id": i.slug, "label": i.name, "image": i.image.url if i.image else ""}
+        {"id": i.slug, "label": i.name, "image": spin_item_image(i)}
         for i in items
     ]
 
@@ -263,6 +271,20 @@ def _phone_regex():
 
 
 PHONE_REGEX = _phone_regex()
+
+
+class RegisterSerializer(serializers.Serializer):
+    phone = serializers.RegexField(
+        PHONE_REGEX,
+        error_messages={"invalid": "Enter a valid 10-digit mobile number."},
+    )
+    consent = serializers.BooleanField()
+    branch = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+
+    def validate_consent(self, value):
+        if not value:
+            raise serializers.ValidationError("Consent is required to proceed.")
+        return value
 
 
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
@@ -484,6 +506,41 @@ def invoice_missing(text, data):
     return missing
 
 
+def _preview_invoice_fields(text, data):
+    """Cross-check the typed fields against legible labels on a new scan."""
+    errors = {}
+    total = re.search(r"^.*?\b(?:net|grand)\s+total\b([^\n]*)", text, re.I | re.M)
+    if total:
+        amounts = re.findall(r"(?<![\d.])\d[\d,]*\.\d{2}(?![\d.])", total[1])
+        if amounts and Decimal(amounts[-1].replace(",", "")) != data["bill_value"]:
+            errors["bill_value"] = "The bill value must match the invoice total."
+    billed = re.search(r"billed\s*to[,: \t]*(.*?)\n([^\n]+)", text, re.I)
+    if billed:
+        printed_name = re.split(r"shipped\s*to", billed[1], flags=re.I)[0].strip() or billed[2].strip()
+        if _compact(printed_name) and _compact(data["name"]) != _compact(printed_name) and not _printed(printed_name, [], data["name"]):
+            errors["name"] = "The customer name must match the invoice."
+        issuer = text[:billed.start()]
+        store_numbers = {
+            re.sub(r"\D", "", number)
+            for number in re.findall(r"(?<!\d)([6-9]\d{4}[ -]?\d{5})(?!\d)", issuer)
+        }
+        matching_branches = {
+            slug
+            for slug, number in Branch.objects.filter(is_active=True).values_list("slug", "phone")
+            if re.sub(r"\D", "", number or "")[-10:] in store_numbers
+        }
+        if matching_branches and data["branch"] not in matching_branches:
+            errors["branch"] = "Select the branch that issued the invoice."
+        buyer = re.split(r"particulars|place\s*of\s*supply", text[billed.start():], maxsplit=1, flags=re.I)[0]
+        emails = {email.lower() for email in re.findall(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", buyer, re.I)}
+        if data.get("email") and emails and data["email"].lower() not in emails:
+            errors["email"] = "The mail ID must match the invoice or be left blank."
+    if not _printed(text, [], data["product_details"]):
+        errors["product_details"] = "The product details must match the invoice."
+    if errors:
+        raise serializers.ValidationError(errors)
+
+
 NOT_AN_INVOICE = (
     "This doesn't look like a SKY invoice. Please upload the invoice PDF or a "
     "clear photo of the whole bill."
@@ -521,7 +578,7 @@ class CustomerIntakeSerializer(serializers.Serializer):
         max_digits=10, decimal_places=2, min_value=MIN_BILL,
         error_messages={"min_value": BELOW_MIN_BILL},
     )
-    branch = serializers.CharField(max_length=60)
+    branch = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
     # The invoice as Django itself read it (see ManagerScan): never text
     # sent from the phone.
     scan = serializers.CharField(
@@ -544,9 +601,21 @@ class CustomerIntakeSerializer(serializers.Serializer):
                 {"invoice_image": ["Please upload the invoice again."]}
             )
         data["ocr_text"] = text
+        data.setdefault("imei", "")
+        files = cache.get(f"invoice-files:{data['scan']}")
+        preview, invoice_pdf = files or (cache.get(f"invoice-preview:{data['scan']}"), None)
+        if preview:
+            data["invoice_preview"] = preview
+        if invoice_pdf:
+            data["invoice_pdf"] = invoice_pdf
+
+        # Keep autofill and proof storage active while invoice matching is paused.
+        if not getattr(settings, "MATCH_INVOICE_DETAILS", False):
+            return data
+
         if not invoice_imeis(text):
             data["imei"] = ""  # not a phone: no IMEI to keep or check
-        elif not data.get("imei"):
+        elif not data["imei"]:
             raise serializers.ValidationError({"imei": ["Enter the IMEI shown on the invoice."]})
         if not looks_like_invoice(text):
             raise serializers.ValidationError({"invoice_image": [NOT_AN_INVOICE]})
@@ -558,6 +627,8 @@ class CustomerIntakeSerializer(serializers.Serializer):
             if hints:
                 message += f" The bill shows {'; '.join(hints)}."
             raise serializers.ValidationError({"invoice_image": [message]})
+        if preview:
+            _preview_invoice_fields(text, data)
         return data
 
 

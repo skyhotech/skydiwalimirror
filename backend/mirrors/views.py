@@ -1,8 +1,12 @@
+import hashlib
+import io
 import json
 import secrets
 import threading
 import time
-from datetime import timedelta
+import unicodedata
+from datetime import datetime, timedelta
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.admin.views.decorators import staff_member_required
@@ -10,25 +14,27 @@ from django.contrib.auth.views import LoginView
 from django.db import IntegrityError, close_old_connections, transaction
 from django.core.cache import cache
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.views.decorators.http import require_safe
 import re
 from django.db.models import Avg, Count, Max, Q, Sum
 from django.shortcuts import render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .images import POSTER_SIZE, SELFIE_SIZE, THUMB_SIZE, compressed_photo, optimized
 from .serializers import MAX_UPLOAD_BYTES
-from .models import Branch, Customer, CustomerEvent, Mirror, SpinItem
+from .models import Branch, Customer, CustomerEvent, InvoiceSubmission, Mirror, SpinItem
 from .serializers import (
     BranchSerializer,
     PublicBranchSerializer,
@@ -342,8 +348,9 @@ class CustomerUpload(APIView):
                 customer.selfie_thumb = thumbs["selfie_thumb"]
             customer.mirror = mirror
             customer.mirror_name = mirror.name if mirror else data.get("mirror", "")
-            _file_under(customer, branch)
-            if data.get("name"):
+            if not data.get("token"):
+                _file_under(customer, branch)
+            if data.get("name") and not data.get("token"):
                 customer.name = data["name"]
             customer.save()
             # Only once the new files are committed are the old ones removed.
@@ -386,8 +393,9 @@ class CustomerLink(APIView):
             "next": customer.next_step,
             "video_review": customer.video_review,
             "instagram_id": customer.instagram_id,
+            "instagram_profile_saved": bool(customer.instagram_id and customer.events.filter(kind="profile_instagram").exists()),
             "poster": customer.poster.url if customer.poster else None,
-        })
+        }, headers={"Cache-Control": "private, no-store"})
 
 
 class CustomerSpin(APIView):
@@ -430,22 +438,50 @@ class ManagerBranches(APIView):
     throttle_classes = [ManagerThrottle, RepeatThrottle]
 
     def get(self, request):
-        branches = Branch.objects.filter(is_active=True)
-        return Response(PublicBranchSerializer(branches, many=True).data)
+        data = cache.get("manager_branches")
+        if data is None:
+            branches = Branch.objects.filter(is_active=True)
+            data = PublicBranchSerializer(branches, many=True).data
+            cache.set("manager_branches", data, 60)
+        return Response(data)
+
+
+class InvoiceAlreadySubmitted(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "An invoice with this filename has already been submitted."
+    default_code = "invoice_already_submitted"
+
+
+def invoice_filename_key(filename):
+    basename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    name = unicodedata.normalize("NFKC", basename).strip().casefold()
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()
+
+
+def _paired_invoice_pdf(image_name):
+    if re.fullmatch(r"customers/invoice-[a-f0-9]{32}\.jpg", image_name or ""):
+        return image_name.removesuffix(".jpg") + ".pdf"
+    return None
 
 
 def _save_purchase(data, branch, **log):
     """Files a checked purchase (by the manager's check or an admin's
     approval) and gives it a spin link."""
+    uploaded_files = []
     try:
         with transaction.atomic():
+            filename_key = data.get("invoice_filename_key")
+            if filename_key:
+                _, reserved = InvoiceSubmission.objects.get_or_create(filename_key=filename_key)
+                if not reserved:
+                    raise InvoiceAlreadySubmitted()
             customer = Customer.objects.select_for_update().filter(phone=data["phone"]).first()
             if customer and customer.reward:
                 raise ValidationError({"phone": ["This customer has already claimed a gift."]})
             others = Customer.objects.exclude(pk=customer.pk if customer else None)
             if data["imei"] and others.filter(imei=data["imei"]).exists():
                 raise ValidationError({"imei": ["This IMEI is already registered."]})
-            if others.filter(branch=branch, invoice_number=data["invoice_number"]).exists():
+            if branch and others.filter(branch=branch, invoice_number=data["invoice_number"]).exists():
                 raise ValidationError(
                     {"invoice_number": ["This invoice is already registered at this branch."]}
                 )
@@ -459,7 +495,7 @@ def _save_purchase(data, branch, **log):
                 customer.invoice_number, customer.bill_value, customer.branch_id,
             ) != (
                 data["name"], data.get("email", ""), data["product_details"], data["imei"],
-                data["invoice_number"], data["bill_value"], branch.pk,
+                data["invoice_number"], data["bill_value"], branch.pk if branch else None,
             )
             customer.name = data["name"]
             customer.email = data.get("email", "")
@@ -467,18 +503,41 @@ def _save_purchase(data, branch, **log):
             customer.imei = data["imei"]
             customer.invoice_number = data["invoice_number"]
             customer.bill_value = data["bill_value"]
-            customer.branch, customer.branch_name = branch, branch.name
+            customer.branch, customer.branch_name = branch, branch.name if branch else ""
             customer.consent_at = customer.consent_at or timezone.now()
             customer.ocr_text = data["ocr_text"]
             customer.blur_score = data["blur_score"]
             if changed or not customer.spin_token:
                 customer.spin_token = secrets.token_urlsafe(24)
                 customer.link_version += 1
+            previous_invoice = customer.invoice_image.name
+            preview = data.get("invoice_preview")
+            if preview:
+                storage = customer.invoice_image.storage
+                name = storage.save(f"customers/invoice-{uuid4().hex}.jpg", ContentFile(preview))
+                uploaded_files.append((storage, name))
+                customer.invoice_image = name
+                if data.get("invoice_pdf"):
+                    pdf_name = _paired_invoice_pdf(name)
+                    written = storage.save(pdf_name, ContentFile(data["invoice_pdf"]))
+                    uploaded_files.append((storage, written))
+                    if written != pdf_name:
+                        raise RuntimeError("The invoice PDF could not be paired with its preview.")
             customer.save()
+            if preview and previous_invoice and previous_invoice != customer.invoice_image.name:
+                storage = customer.invoice_image.storage
+                transaction.on_commit(lambda: storage.delete(previous_invoice), robust=True)
+                previous_pdf = _paired_invoice_pdf(previous_invoice)
+                if previous_pdf:
+                    transaction.on_commit(lambda: storage.delete(previous_pdf), robust=True)
             _log(customer, "checked", version=customer.link_version, link_changed=changed, **log)
-    except IntegrityError:
-        # Two counters submitted the same purchase at the same moment.
-        raise ValidationError({"imei": ["This purchase is already registered."]})
+    except Exception as exc:
+        for storage, name in uploaded_files:
+            storage.delete(name)
+        if isinstance(exc, IntegrityError):
+            # Two counters submitted the same purchase at the same moment.
+            raise ValidationError({"imei": ["This purchase is already registered."]}) from exc
+        raise
     return customer
 
 
@@ -515,7 +574,11 @@ class ManagerCheck(APIView):
         ser = CustomerIntakeSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
-        customer = _save_purchase(data, _branch(data["branch"]))
+        data["invoice_filename_key"] = cache.get(f"invoice-filename:{data['scan']}")
+        if data["scan"].startswith("f1_") and not data["invoice_filename_key"]:
+            raise ValidationError({"invoice_image": ["Please upload the invoice again."]})
+        branch = Branch.objects.filter(slug=data["branch"], is_active=True).first() if data["branch"] else None
+        customer = _save_purchase(data, branch)
         return Response({"phone": customer.phone, "link": spin_link(customer.spin_token)})
 
 
@@ -526,7 +589,7 @@ SCAN_SECONDS = 30 * 60
 
 class ManagerScan(APIView):
     """Reads an uploaded invoice (photo or PDF) on the server and keeps the
-    text briefly for the check. The file itself is never stored."""
+    text and compressed preview briefly for the check."""
 
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -534,32 +597,44 @@ class ManagerScan(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
-        from .extract import MAX_BYTES, UnreadableInvoice, extract_text
+        from .extract import MAX_BYTES, UnreadableInvoice, extract_text, invoice_pdf, invoice_preview
 
         upload = request.FILES.get("invoice")
         if upload is None:
             return Response({"invoice": ["Upload the invoice image or PDF."]}, status=400)
         if upload.size > MAX_BYTES:
             return Response({"invoice": ["The invoice file is too large (max 15 MB)."]}, status=400)
+        filename_key = invoice_filename_key(upload.name)
+        if InvoiceSubmission.objects.filter(filename_key=filename_key).exists():
+            raise InvoiceAlreadySubmitted()
         if not _OCR_WORK.acquire(timeout=5):
             return Response(
                 {"detail": "SKY is busy reading other invoices. Please try again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "5"},
             )
         try:
-            text = extract_text(upload.read(MAX_BYTES + 1), upload.name)
+            raw = upload.read(MAX_BYTES + 1)
+            text = extract_text(raw, upload.name)
+            from .serializers import NOT_AN_INVOICE, looks_like_invoice
+
+            if getattr(settings, "MATCH_INVOICE_DETAILS", False) and not looks_like_invoice(text):
+                raise UnreadableInvoice(NOT_AN_INVOICE)
+            preview = invoice_preview(raw)
+            pdf = invoice_pdf(raw) if raw.startswith(b"%PDF-") else None
         except UnreadableInvoice as exc:
             return Response({"invoice": [str(exc)]}, status=400)
         finally:
             _OCR_WORK.release()
-        from .serializers import NOT_AN_INVOICE, looks_like_invoice
-
-        # A QR poster or a photo of the box: say so now, not at Check.
-        if not looks_like_invoice(text):
-            return Response({"invoice": [NOT_AN_INVOICE]}, status=400)
-        scan = secrets.token_urlsafe(16)
-        cache.set(f"invoice-scan:{scan}", text, SCAN_SECONDS)
-        return Response({"scan": scan, "text": text})
+        scan = "f1_" + secrets.token_urlsafe(16)
+        cache.set_many({
+            f"invoice-scan:{scan}": text,
+            f"invoice-files:{scan}": (preview, pdf),
+            f"invoice-filename:{scan}": filename_key,
+        }, SCAN_SECONDS)
+        return Response(
+            {"scan": scan, "text": text},
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 class ManagerSent(APIView):
@@ -687,7 +762,7 @@ class CustomerEventView(APIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
-    throttle_classes = [CustomerSpinThrottle, RepeatThrottle]
+    throttle_classes = [CustomerSpinThrottle]
 
     def post(self, request):
         ser = EventSerializer(data=request.data)
@@ -706,8 +781,12 @@ class CustomerEventView(APIView):
         return Response({"ok": True})
 
 
-PROOFS = {"whatsapp": ("whatsapp_proof", "whatsapp_proof_status", "posted_whatsapp"),
-          "follow": ("follow_proof", "follow_proof_status", "follow_proof_sent")}
+PROOFS = {
+    "whatsapp": ("whatsapp_proof", "whatsapp_proof_status", "posted_whatsapp"),
+    "follow": ("follow_proof", "follow_proof_status", "follow_proof_sent"),
+    "instagram": ("instagram_proof", "instagram_proof_status", "instagram_proof_sent"),
+    "more": ("more_proof", "more_proof_status", "more_proof_sent"),
+}
 
 
 class CustomerProof(APIView):
@@ -854,6 +933,35 @@ class MirrorViewSet(viewsets.ModelViewSet):
         return Response({"ok": True})
 
 
+def _customer_date_bounds(params):
+    """Interpret the inclusive date range using the store's timezone."""
+    if params.get("period") == "today":
+        first = last = timezone.localdate()
+    else:
+        dates = {}
+        for name in ("date_from", "date_to"):
+            raw = params.get(name)
+            if not raw:
+                continue
+            try:
+                day = parse_date(raw)
+            except ValueError:
+                day = None
+            if day is None or day.year in (1, 9999):
+                raise ValidationError({name: "Enter a valid date (YYYY-MM-DD)."})
+            dates[name] = day
+        first, last = dates.get("date_from"), dates.get("date_to")
+        if first and last and first > last:
+            raise ValidationError({"date_to": "To date must be on or after From date."})
+    zone = timezone.get_current_timezone()
+    bounds = {}
+    if first:
+        bounds["created_at__gte"] = timezone.make_aware(datetime.combine(first, datetime.min.time()), zone)
+    if last:
+        bounds["created_at__lt"] = timezone.make_aware(datetime.combine(last + timedelta(days=1), datetime.min.time()), zone)
+    return bounds
+
+
 class CustomerViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -898,19 +1006,45 @@ class CustomerViewSet(
                 Q(name__icontains=search) | Q(phone__icontains=search)
                 | Q(imei__icontains=search) | Q(invoice_number__icontains=search)
             )
-        date_from = self.request.query_params.get("date_from")
-        date_to = self.request.query_params.get("date_to")
-        if date_from:
-            qs = qs.filter(created_at__date__gte=date_from)
-        if date_to:
-            qs = qs.filter(created_at__date__lte=date_to)
-        return qs
+        return qs.filter(**_customer_date_bounds(self.request.query_params))
+
+    @action(detail=True, methods=["get"], url_path="invoice-pdf")
+    def invoice_pdf(self, request, pk=None):
+        from .extract import MAX_BYTES, UnreadableInvoice, invoice_pdf
+
+        image = self.get_object().invoice_image
+        if not image:
+            raise NotFound("This customer has no saved invoice.")
+        paired_path = _paired_invoice_pdf(image.name)
+        try:
+            document = image.storage.open(paired_path, "rb") if paired_path else None
+        except FileNotFoundError:
+            document = None
+
+        if document is None:
+            try:
+                with image.storage.open(image.name, "rb") as stored_image:
+                    data = stored_image.read(MAX_BYTES + 1)
+                if len(data) > MAX_BYTES:
+                    raise UnreadableInvoice("The saved invoice preview is too large.")
+                document = io.BytesIO(invoice_pdf(data))
+            except FileNotFoundError as exc:
+                raise NotFound("The saved invoice file could not be found.") from exc
+            except UnreadableInvoice as exc:
+                raise ValidationError({"invoice": str(exc)}) from exc
+        response = FileResponse(document, content_type="application/pdf", filename="invoice.pdf")
+        response["Cache-Control"] = "private, no-store, max-age=0"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
     def perform_destroy(self, instance):
         files = [(f.storage, f.name) for f in (
             instance.poster, instance.selfie, instance.poster_thumb, instance.selfie_thumb,
             instance.invoice_image, instance.whatsapp_proof, instance.follow_proof,
         ) if f]
+        pdf_path = _paired_invoice_pdf(instance.invoice_image.name)
+        if pdf_path:
+            files.append((instance.invoice_image.storage, pdf_path))
         with transaction.atomic():
             instance.delete()
             transaction.on_commit(lambda: [storage.delete(name) for storage, name in files])
@@ -1473,6 +1607,41 @@ class LockoutLoginView(LoginView):
     def form_valid(self, form):
         cache.delete_many(self._keys())
         return super().form_valid(form)
+
+
+@require_safe
+def invoice_media(request, filename):
+    """Serve an invoice preview to authenticated staff only."""
+    if not (request.user.is_authenticated and request.user.is_staff):
+        response = HttpResponse(status=403)
+    else:
+        try:
+            response = FileResponse(default_storage.open(f"customers/{filename}", "rb"), content_type="image/jpeg")
+        except FileNotFoundError:
+            response = HttpResponse(status=404)
+    response["Cache-Control"] = "private, no-store, max-age=0"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Vary"] = "Cookie"
+    return response
+
+
+@require_safe
+def spin_item_image(request, slug, filename):
+    """Serve only artwork currently assigned to the requested wheel item."""
+    extension = filename.rpartition(".")[2].lower()
+    content_type = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}.get(extension)
+    if not content_type or not re.fullmatch(r"[a-zA-Z0-9_-]+\.(?:jpe?g|png|webp)", filename, flags=re.IGNORECASE):
+        return HttpResponse(status=404)
+    item = SpinItem.objects.filter(slug=slug, image=f"customers/{filename}").only("image").first()
+    if not item:
+        return HttpResponse(status=404)
+    try:
+        response = FileResponse(item.image.open("rb"), content_type=content_type)
+    except FileNotFoundError:
+        return HttpResponse(status=404)
+    response["Cache-Control"] = "no-cache"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @require_safe

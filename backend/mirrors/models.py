@@ -227,6 +227,16 @@ class Customer(models.Model):
         max_length=10, blank=True,
         choices=[("pending", "Pending"), ("verified", "Verified"), ("rejected", "Rejected")],
     )
+    instagram_proof = models.ImageField(upload_to=customer_path, blank=True)
+    instagram_proof_status = models.CharField(
+        max_length=10, blank=True,
+        choices=[("pending", "Pending"), ("verified", "Verified"), ("rejected", "Rejected")],
+    )
+    more_proof = models.ImageField(upload_to=customer_path, blank=True)
+    more_proof_status = models.CharField(
+        max_length=10, blank=True,
+        choices=[("pending", "Pending"), ("verified", "Verified"), ("rejected", "Rejected")],
+    )
     # Asked when the customer shares on Facebook.
     facebook_profile = models.CharField(max_length=200, blank=True)
     # Asked straight after the spin, before the mirror selfie.
@@ -295,6 +305,12 @@ class Customer(models.Model):
         return "whatsapp_sent" if "whatsapp_sent" in kinds else "checked"
 
 
+class InvoiceSubmission(models.Model):
+    """Filename reserved once an invoice has been successfully submitted."""
+
+    filename_key = models.CharField(max_length=64, primary_key=True)
+
+
 class CustomerEvent(models.Model):
     """One step of a purchase's journey, for the admin timeline. Failed checks
     have no customer yet, so they keep the number that was typed."""
@@ -307,7 +323,7 @@ class CustomerEvent(models.Model):
     # Shared on Instagram and WhatsApp: the gift may be collected.
     GIFT_UNLOCKED = "gift_unlocked"
     # Opened the Instagram profile to follow / the Google review page (optional).
-    STEP_KINDS = ["follow_opened", "google_review_opened"]
+    STEP_KINDS = ["follow_opened", "google_review_opened"] + [f"returned_{p}" for p in PLATFORMS]
 
     customer = models.ForeignKey(
         Customer, null=True, blank=True, on_delete=models.CASCADE, related_name="events"

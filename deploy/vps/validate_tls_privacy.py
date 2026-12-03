@@ -14,7 +14,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-IP = "87.232.72.141"
+IP = "109.122.56.123"
 
 
 def main():
