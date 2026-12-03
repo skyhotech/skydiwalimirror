@@ -582,17 +582,26 @@ class ManagerCheck(APIView):
     def post(self, request):
         try:
             return self.check(request)
-        except ValidationError as exc:
+        except (ValidationError, InvoiceAlreadySubmitted) as exc:
+            phone = str(request.data.get("phone", ""))[:20]
+            # If this phone already has a spin link, return it so the manager
+            # can resend it instead of being stuck.
+            existing = Customer.objects.filter(phone=phone, spin_token__gt="").first() if phone else None
+            if existing:
+                return Response({
+                    "phone": existing.phone,
+                    "link": spin_link(existing.spin_token),
+                    "already_registered": True,
+                })
             CustomerEvent.objects.create(
-                phone=str(request.data.get("phone", ""))[:20], kind="check_failed",
+                phone=phone, kind="check_failed",
                 detail={
-                    "errors": json.loads(json.dumps(exc.detail, default=str)),
+                    "errors": json.loads(json.dumps(exc.detail if hasattr(exc, "detail") else str(exc), default=str)),
                     **{
                         field: str(request.data.get(field, ""))[:160]
                         for field in ("branch", "name", "email", "product_details",
                                       "imei", "invoice_number", "bill_value")
                     },
-                    # What the scanner read, to see why a real bill was refused.
                     "ocr_text": (cache.get(f"invoice-scan:{request.data.get('scan', '')}") or "")[:4000],
                 },
             )

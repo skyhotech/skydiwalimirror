@@ -99,7 +99,9 @@ export function ManagerIntake() {
   // The invoice is a phone's: it carries a 15-digit IMEI to fill and check.
   const [hasImei, setHasImei] = useState(false);
   const [belowMinimum, setBelowMinimum] = useState(false);
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(() => {
+    try { return sessionStorage.getItem("sky-last-link") ?? ""; } catch { return ""; }
+  });
   const [sent, setSent] = useState(false);
   const shake = useAnimationControls();
   const fail = useCallback(
@@ -255,6 +257,7 @@ export function ManagerIntake() {
       body.append("blur_score", String(Math.round(sharpness)));
       const res = await checkPurchase(body);
       setLink(res.link);
+      try { sessionStorage.setItem("sky-last-link", res.link); } catch {}
     } catch (err) {
       const e = err as ApiError;
       fail(
@@ -291,6 +294,7 @@ export function ManagerIntake() {
     setSent(false);
     setCopied(false);
     setShowQr(false);
+    try { sessionStorage.removeItem("sky-last-link"); } catch {}
   }
   async function copySpinLink() {
     try {
