@@ -3737,16 +3737,18 @@ html.no-pull-refresh body {
 }
 
 .manager-field .manager-file {
-  min-height: 68px;
+  min-height: 48px;
   border-style: dashed;
   background: #fff8ec;
 }
 
-.manager-file > .manager-upload-text {
+.phone-field.manager-file > .manager-upload-text {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  padding: 8px 12px;
+  min-height: 0;
+  padding: 4px 12px;
+  line-height: 1.2;
   font-size: 14px;
 }
 

@@ -277,7 +277,7 @@ export function ManagerIntake() {
     label: string,
     props?: Parameters<typeof input>[1],
   ) => (
-    <div className={id === "product" ? "manager-field manager-full" : "manager-field"}>
+    <div className={id === "product" || id === "email" ? "manager-field manager-full" : "manager-field"}>
       <label htmlFor={`m-${id}`}>{label}</label>
       {input(id, props)}
     </div>
@@ -439,7 +439,7 @@ export function ManagerIntake() {
                 min: 1,
                 step: "0.01",
               })}
-              <div className="manager-field manager-full">
+              <div className="manager-field">
                 <label htmlFor="m-image">Invoice PDF</label>
                 <div className="phone-field manager-file">
                   <span aria-hidden="true"><Upload size={18} /></span>

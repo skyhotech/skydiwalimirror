@@ -49,6 +49,22 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
     const bounds = element.getBoundingClientRect();
     return bounds.left >= 0 && bounds.right <= window.innerWidth;
   })).toBe(true);
+  const fields = await form.locator(".manager-field > label").allTextContents();
+  expect(fields).toEqual([
+    "Customer name", "Customer contact number", "Mail ID (optional)",
+    "Product details", "Invoice number", "Branch", "Bill value (₹)", "Invoice PDF",
+  ]);
+  const billLabel = await form.locator('label[for="m-bill"]').boundingBox();
+  const uploadLabel = await form.locator('label[for="m-image"]').boundingBox();
+  expect(billLabel).not.toBeNull();
+  expect(uploadLabel).not.toBeNull();
+  if (billLabel && uploadLabel) {
+    if (test.info().project.name === "mobile") {
+      expect(uploadLabel.y).toBeGreaterThan(billLabel.y);
+    } else {
+      expect(uploadLabel.y).toBeCloseTo(billLabel.y);
+    }
+  }
   const upload = page.getByLabel("Invoice PDF");
   await upload.focus();
   await expect(upload).toBeFocused();
