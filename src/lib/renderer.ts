@@ -235,7 +235,11 @@ export function renderPoster(
     imageIn(ctx, video, t.selfie, undefined, "cover", mirror);
   else if (selfie) imageIn(ctx, selfie.image, t.selfie, selfie.adjust, "cover");
   ctx.restore();
-  if (image) ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
+  // Campaign posters use a plain photo window. The mirror overlay is for
+  // artwork with glass and decorative details inside the photo area.
+  if (image && t.id !== DEFAULT_TEMPLATE_ID && t.id !== "aasai-ammavasai") {
+    ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
+  }
   if (products.length) {
     ctx.save();
     rounded(ctx, t.product, 24);
