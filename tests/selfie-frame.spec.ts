@@ -18,7 +18,7 @@ test("Aasai Ammavasai artwork leaves the live and captured selfie visible", asyn
     cameraContext.fillRect(0, 0, camera.width, camera.height);
 
     const results = [];
-    for (const id of [templates[0].id, "aasai-ammavasai"]) {
+    for (const id of [templates[0].id, "ammavasai", "aasai-ammavasai"]) {
       const template = { ...templates[0], id };
       await framesSettled([template]);
       if (frameAsset(template).status !== "ready") throw new Error("Artwork failed to load");
