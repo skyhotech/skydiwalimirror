@@ -272,8 +272,8 @@ export function ManagerIntake() {
   }
   function sendWhatsapp() {
     const text = [
-      `Hi ${form.name.trim()}, happy Karthigai Deepam! 🪔`,
-      "இனிய கார்த்திகை தீபத் திருநாள் நல்வாழ்த்துகள்!",
+      `Hi ${form.name.trim()}, welcome to the SKY Aasai Ammavasai offer! ✨`,
+      "SKY ஆசை அமாவாசை சிறப்புச் சலுகை வாழ்த்துகள்!",
       "Thank you for shopping at SKY Mobile & Electronics. Open your gift tracking link to spin the wheel and see your gift.",
       link,
     ].join("\n\n");

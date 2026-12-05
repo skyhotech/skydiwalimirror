@@ -4348,3 +4348,66 @@ html.no-pull-refresh body {
   color: #17120d;
   border-color: #f5b942;
 }
+
+/* ── Poster Sharing ── */
+.poster-sharing { text-align: center; }
+.poster-sharing-subtitle { font-size: 0.9rem; color: #666; margin: 0 0 1.2rem; line-height: 1.4; }
+.poster-platform-section { margin-bottom: 1.5rem; }
+.poster-platform-heading { font-size: 1rem; font-weight: 700; margin: 0 0 0.75rem; color: #101b44; }
+.poster-grid { display: flex; flex-direction: column; gap: 0.75rem; }
+.poster-card {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.6rem; border-radius: 12px;
+  background: #f8f7f4; border: 1.5px solid #e8e6e0;
+  transition: border-color 0.2s;
+}
+.poster-card-done { border-color: #34a853; background: #f0faf3; }
+.poster-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
+.poster-actions { display: flex; flex-direction: column; gap: 0.4rem; flex: 1; min-width: 0; }
+.poster-share-btn, .poster-upload-btn {
+  display: inline-flex; align-items: center; gap: 5px; justify-content: center;
+  padding: 7px 12px; border-radius: 8px; font-size: 0.82rem; font-weight: 600;
+  cursor: pointer; border: none; transition: background 0.15s;
+}
+.poster-share-btn { background: #25d366; color: #fff; }
+.poster-share-btn:active { background: #1da851; }
+.poster-upload-btn { background: #101b44; color: #fff; }
+.poster-upload-btn:active { background: #1a2a5e; }
+.poster-uploading { opacity: 0.6; pointer-events: none; }
+.poster-done-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 12px; border-radius: 8px; font-size: 0.82rem; font-weight: 600;
+  background: #34a853; color: #fff;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+/* ── Congratulations ── */
+.congrats-card { text-align: center; position: relative; overflow: hidden; }
+.congrats-title { font-size: 1.8rem; font-weight: 800; color: #d6a447; margin: 0.5rem 0 0.25rem; }
+.congrats-name { font-size: 1.1rem; color: #101b44; margin: 0 0 0.75rem; }
+.congrats-reward {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 18px; border-radius: 12px;
+  background: linear-gradient(135deg, #fff7e6, #fff0cc);
+  border: 1.5px solid #d6a447; font-size: 1rem; margin-bottom: 1rem;
+}
+.congrats-reward-icon { font-size: 1.3rem; }
+.congrats-poster { width: 100%; max-width: 320px; border-radius: 12px; margin: 0.75rem auto; display: block; }
+.congrats-claim {
+  margin-top: 1rem; padding: 1rem; border-radius: 12px;
+  background: #101b44; color: #fff; font-size: 1rem; font-weight: 600;
+}
+.congrats-branch { font-size: 0.85rem; opacity: 0.8; margin-top: 0.3rem; }
+.confetti-shower {
+  position: absolute; inset: 0; pointer-events: none; z-index: 10; overflow: hidden;
+}
+.confetti-shower::before, .confetti-shower::after {
+  content: ""; position: absolute; top: -40px; left: 0; right: 0;
+  font-size: 1.5rem; letter-spacing: 1rem; text-align: center;
+  animation: confetti-fall 2.5s ease-in forwards;
+}
+.confetti-shower::after { animation-delay: 0.4s; }
+@keyframes confetti-fall {
+  0% { transform: translateY(-40px) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(600px) rotate(720deg); opacity: 0; }
+}

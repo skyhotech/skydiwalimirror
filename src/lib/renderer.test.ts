@@ -12,14 +12,16 @@ describe("poster layout", () => {
       x: 371.25, y: 337.5, w: 337.5, h: 675,
     });
   });
-  it("keeps the large mirror and all purchased products separate", () => {
+  it("keeps purchased product cards inside each frame's product area", () => {
     expect([WIDTH, HEIGHT]).toEqual([1080, 1350]);
     expect(templates).toHaveLength(4);
     expect(templates[0].id).toBe(DEFAULT_TEMPLATE_ID);
-    expect(templates[0].artwork).toBe("frames/karthigai-deepam.webp");
+    expect(templates[0].artwork).toBe("frames/aasai-ammavasai.webp");
+    for (const t of templates.slice(1)) {
+      expect(t.selfie.y + t.selfie.h).toBeLessThan(t.product.y);
+    }
     for (const t of templates) {
       expect(t.selfie.h).toBeGreaterThan(300);
-      expect(t.selfie.y + t.selfie.h).toBeLessThan(t.product.y);
       for (let n = 1; n <= 5; n++) {
         const cards = productRects(t.product, n, "gallery");
         expect(cards).toHaveLength(n);

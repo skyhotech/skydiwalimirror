@@ -235,9 +235,7 @@ export function renderPoster(
     imageIn(ctx, video, t.selfie, undefined, "cover", mirror);
   else if (selfie) imageIn(ctx, selfie.image, t.selfie, selfie.adjust, "cover");
   ctx.restore();
-  // The Deepam frame has an intentionally clear, unobstructed photo window.
-  if (image && t.id !== DEFAULT_TEMPLATE_ID)
-    ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
+  if (image) ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
   if (products.length) {
     ctx.save();
     rounded(ctx, t.product, 24);

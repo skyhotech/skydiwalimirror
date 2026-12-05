@@ -459,7 +459,7 @@ export default function CameraStudio({ linked = false }: { linked?: boolean }) {
               <Camera size={30} aria-hidden="true" />
               <b>SKY needs your camera</b>
               <p>
-                Your selfie is the ticket to your Diwali gift. Tap{" "}
+                Your selfie is the ticket to your Aasai Ammavasai offer gift. Tap{" "}
                 <strong>Allow</strong> when your browser asks — we&apos;ll keep
                 asking.
               </p>

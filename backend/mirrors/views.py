@@ -824,7 +824,14 @@ PROOFS = {
     "follow": ("follow_proof", "follow_proof_status", "follow_proof_sent"),
     "instagram": ("instagram_proof", "instagram_proof_status", "instagram_proof_sent"),
     "more": ("more_proof", "more_proof_status", "more_proof_sent"),
+    "wa_poster1": ("wa_poster1", "wa_poster1_status", "wa_poster1_sent"),
+    "wa_poster2": ("wa_poster2", "wa_poster2_status", "wa_poster2_sent"),
+    "wa_poster3": ("wa_poster3", "wa_poster3_status", "wa_poster3_sent"),
+    "ig_poster1": ("ig_poster1", "ig_poster1_status", "ig_poster1_sent"),
+    "ig_poster2": ("ig_poster2", "ig_poster2_status", "ig_poster2_sent"),
+    "ig_poster3": ("ig_poster3", "ig_poster3_status", "ig_poster3_sent"),
 }
+AUTO_VERIFY_PROOFS = {"wa_poster1", "wa_poster2", "wa_poster3", "ig_poster1", "ig_poster2", "ig_poster3"}
 
 
 class CustomerProof(APIView):
@@ -859,7 +866,7 @@ class CustomerProof(APIView):
         small = compressed_photo(shot, SELFIE_SIZE)
         old = getattr(customer, image_field).name
         setattr(customer, image_field, small or shot)
-        setattr(customer, status_field, "pending")
+        setattr(customer, status_field, "verified" if kind in AUTO_VERIFY_PROOFS else "pending")
         with transaction.atomic():
             customer.save(update_fields=[image_field, status_field, "updated_at"])
             if old:
@@ -1120,12 +1127,13 @@ class CustomerViewSet(
             qs = _annotate_claim_state(qs).filter(_claim_state="gift_claimed")
         elif claimed in ("0", "false"):
             qs = _annotate_claim_state(qs).exclude(reward="").exclude(_claim_state="gift_claimed")
-        # ?season=karthigai → only Karthigai Deepam mirror; =other → everything else
         season = params.get("season")
         if season == "karthigai":
             qs = qs.filter(mirror__slug="karthigai-deepam")
+        elif season == "ammavasai":
+            qs = qs.filter(mirror__slug="aasai-ammavasai")
         elif season == "other":
-            qs = qs.exclude(mirror__slug="karthigai-deepam")
+            qs = qs.exclude(mirror__slug__in=["karthigai-deepam", "aasai-ammavasai"])
         mirror = params.get("mirror")
         if mirror:
             qs = qs.filter(mirror_id=_positive_id(mirror, "mirror"))
@@ -1770,8 +1778,10 @@ def stats(request):
     season = request.query_params.get("season")
     if season == "karthigai":
         customers = Customer.objects.filter(mirror__slug="karthigai-deepam")
+    elif season == "ammavasai":
+        customers = Customer.objects.filter(mirror__slug="aasai-ammavasai")
     elif season == "other":
-        customers = Customer.objects.exclude(mirror__slug="karthigai-deepam")
+        customers = Customer.objects.exclude(mirror__slug__in=["karthigai-deepam", "aasai-ammavasai"])
     else:
         customers = Customer.objects.all()
 

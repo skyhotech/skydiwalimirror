@@ -11,8 +11,8 @@ import {
   type ShareProof,
 } from "../lib/customerJourney";
 
-const filename = "SKY-Karthigai-Deepam.jpg";
-const caption = "Happy Karthigai Deepam! 🪔 Celebrating with SKY Mobile & Electronics @skymobileandelectronics";
+const filename = "SKY-Aasai-Ammavasai-Offer.jpg";
+const caption = "SKY Aasai Ammavasai Offer! ✨ Celebrating with SKY Mobile & Electronics @skymobileandelectronics";
 const platforms = [
   { id: "whatsapp", share: "Share on WhatsApp", proof: "Upload WhatsApp Status screenshot", url: "https://wa.me/" },
   { id: "more", share: "Open share sheet", proof: "Upload a share screenshot (other app)", url: "" },
@@ -97,7 +97,7 @@ export function ShareJourney({
     const file = new File([poster], filename, { type: poster.type || "image/jpeg" });
     try {
       if (navigator.canShare?.({ files: [file] }) && navigator.share) {
-        await navigator.share({ title: "My SKY Karthigai Deepam poster", text: caption, files: [file] });
+        await navigator.share({ title: "My SKY Aasai Ammavasai offer poster", text: caption, files: [file] });
         if (platform.id !== "more")
           await enqueue(() => recordShareEvent(token, `shared_${platform.id}`));
         setNotice("After posting, upload a screenshot below.");
@@ -180,7 +180,7 @@ export function ShareJourney({
           </span>
         </div>
       )}
-      {preview && <img className="journey-poster" src={preview} alt="Your Karthigai Deepam poster" />}
+      {preview && <img className="journey-poster" src={preview} alt="Your Aasai Ammavasai offer poster" />}
       {ready && (
         <div className="journey-toolbar">
           <button type="button" className="journey-tool-btn" onClick={() => download(poster, filename)}>

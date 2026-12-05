@@ -92,7 +92,7 @@ test("the manager form fills a PDF and sends the corrected values", async ({ pag
   expect((await tracked).postDataJSON()).toEqual({ phone: "9845011111" });
   const draft = new URL((await page.locator("body").getAttribute("data-whatsapp-draft"))!);
   expect(draft.hostname + draft.pathname).toBe("wa.me/919845011111");
-  expect(draft.searchParams.get("text")).toContain("happy Karthigai Deepam");
-  expect(draft.searchParams.get("text")).toContain("இனிய கார்த்திகை தீபத் திருநாள் நல்வாழ்த்துகள்!");
+  expect(draft.searchParams.get("text")).toContain("SKY Aasai Ammavasai offer");
+  expect(draft.searchParams.get("text")).toContain("SKY ஆசை அமாவாசை சிறப்புச் சலுகை வாழ்த்துகள்!");
   expect(draft.searchParams.get("text")).toContain("https://studio.example/?spin=test");
 });

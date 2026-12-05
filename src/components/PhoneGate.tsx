@@ -234,7 +234,7 @@ export function PhoneGate() {
           </motion.div>
           <VilakkuLamp />
           <motion.h1 variants={item} className="phone-title">
-            Celebrate Karthigai Deepam with SKY
+            Celebrate Aasai Ammavasai Offer with SKY
           </motion.h1>
           {(branch.name || selectedName) && (
             <motion.p variants={item} className="phone-branch">

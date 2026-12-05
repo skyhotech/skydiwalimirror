@@ -182,6 +182,9 @@ def wheel_items(items):
 
 def reward_progress(customer, kinds):
     """Every check the reward depends on, and whether it is done."""
+    poster_fields = ("wa_poster1", "wa_poster2", "wa_poster3", "ig_poster1", "ig_poster2", "ig_poster3")
+    poster_statuses = {f: getattr(customer, f"{f}_status", "") or "" for f in poster_fields}
+    posters_done = all(s == "verified" for s in poster_statuses.values())
     return {
         "instagram_post": "posted_instagram" in kinds,
         "instagram_follow": customer.follow_proof_status or "",
@@ -189,9 +192,9 @@ def reward_progress(customer, kinds):
         "instagram_screenshot": customer.instagram_proof_status or "",
         "more_screenshot": customer.more_proof_status or "",
         "google_review_opened": "google_review_opened" in kinds,
-        "ready": "posted_instagram" in kinds
-        and customer.follow_proof_status == "verified"
-        and customer.whatsapp_proof_status == "verified",
+        **poster_statuses,
+        "posters_done": posters_done,
+        "ready": posters_done,
     }
 
 
@@ -282,7 +285,11 @@ class CustomerSerializer(serializers.ModelSerializer):
             "invoice_image", "blur_score", "link_version", "stage", "shared_on", "posts",
             "facebook_profile", "whatsapp_proof", "whatsapp_proof_status",
             "follow_proof", "follow_proof_status", "instagram_proof", "instagram_proof_status",
-            "more_proof", "more_proof_status", "progress", "rating", "review",
+            "more_proof", "more_proof_status",
+            "wa_poster1", "wa_poster1_status", "wa_poster2", "wa_poster2_status",
+            "wa_poster3", "wa_poster3_status", "ig_poster1", "ig_poster1_status",
+            "ig_poster2", "ig_poster2_status", "ig_poster3", "ig_poster3_status",
+            "progress", "rating", "review",
             "terms_accepted_at", "video_review", "instagram_id",
             "link", "gift_claimed", "gift_claimed_at", "gift_claimed_by", "admin_notes",
         ]

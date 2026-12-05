@@ -1567,6 +1567,7 @@
           <div class="row">
             <div class="season-tabs" id="dash-season">
               <button type="button" class="stab active" data-season="">All Themes</button>
+              <button type="button" class="stab" data-season="ammavasai">🌙 Aasai Ammavasai</button>
               <button type="button" class="stab kd" data-season="karthigai">🪔 Karthigai Deepam</button>
               <button type="button" class="stab" data-season="other">Other Mirrors</button>
             </div>
@@ -1819,6 +1820,7 @@
               <option value="yesterday">Yesterday</option>
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
+              <option value="ammavasai">🌙 Aasai Ammavasai</option>
               <option value="karthigai">🪔 Karthigai Deepam</option>
               <option value="other">Other mirrors</option>
               <option value="custom">Custom date range…</option>
@@ -3112,6 +3114,12 @@
       ["follow", "Instagram Follow", c.follow_proof, c.follow_proof_status],
       ["instagram", "Instagram Post", c.instagram_proof, c.instagram_proof_status],
       ["more", "Other Share", c.more_proof, c.more_proof_status],
+      ["wa_poster1", "WA Poster 1", c.wa_poster1, c.wa_poster1_status],
+      ["wa_poster2", "WA Poster 2", c.wa_poster2, c.wa_poster2_status],
+      ["wa_poster3", "WA Poster 3", c.wa_poster3, c.wa_poster3_status],
+      ["ig_poster1", "IG Poster 1", c.ig_poster1, c.ig_poster1_status],
+      ["ig_poster2", "IG Poster 2", c.ig_poster2, c.ig_poster2_status],
+      ["ig_poster3", "IG Poster 3", c.ig_poster3, c.ig_poster3_status],
     ].filter(([, , url]) => url);
 
     const d = document.createElement("dialog");

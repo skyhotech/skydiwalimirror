@@ -8,6 +8,13 @@ export type ProofProgress = {
   instagram_screenshot?: string;
   more_screenshot?: string;
   google_review_opened?: boolean;
+  wa_poster1?: string;
+  wa_poster2?: string;
+  wa_poster3?: string;
+  ig_poster1?: string;
+  ig_poster2?: string;
+  ig_poster3?: string;
+  posters_done?: boolean;
   ready?: boolean;
 };
 
@@ -16,7 +23,7 @@ type Link = {
   phone: string;
   reward: string | null;
   items: Reward[];
-  next: "terms" | "spin" | "review" | "mirror" | "share";
+  next: "terms" | "share" | "mirror" | "spin" | "review" | "congrats";
   instagram_id: string;
   instagram_profile_saved?: boolean;
   video_review?: boolean;
@@ -83,7 +90,7 @@ export const saveInstagramProfile = (token: string, handle: string) =>
 export const recordShareEvent = (token: string, kind: string) =>
   postJson("/customers/event/", { token, kind }, STUDIO_API);
 
-export type ShareProof = "whatsapp" | "more" | "instagram";
+export type ShareProof = "whatsapp" | "more" | "instagram" | "wa_poster1" | "wa_poster2" | "wa_poster3" | "ig_poster1" | "ig_poster2" | "ig_poster3";
 
 export async function submitShareProof(token: string, platform: ShareProof, file: File) {
   const compact = await shrinkPhoto(file);

@@ -5,6 +5,8 @@ import { ReviewForm } from "./ReviewForm";
 import { TermsPage } from "./TermsPage";
 import { SpinWheel } from "./SpinWheel";
 import { ShareJourney } from "./ShareJourney";
+import { PosterSharing, preloadPosters } from "./PosterSharing";
+import { Congratulations } from "./Congratulations";
 import {
   openCustomerLink, retrievePoster, saveLinkedPoster, spinLinkedPrize,
 } from "../lib/customerJourney";
@@ -51,6 +53,7 @@ export default function CustomerJourney({ token }: { token: string }) {
       setLinkedRewards(available);
       setRewards(available);
       preloadRewards();
+      preloadPosters();
       const store = useStudio.getState();
       if (!store.savedPoster)
         store.products.forEach((photo) => store.removeProduct(photo.id));
@@ -81,12 +84,18 @@ export default function CustomerJourney({ token }: { token: string }) {
     if (!link || phase !== "mirror" || posted || !poster || !selfie) return;
     let active = true;
     void saveLinkedPoster(token, link.phone, selfie.id, template, poster, selfie.blob).then(() => {
-      if (active) setPosted(poster);
+      if (active) { setPosted(poster); setPhase("congrats"); }
     }).catch((reason: Error) => {
       if (active) setError(reason.message);
     });
     return () => { active = false; };
   }, [link, phase, posted, poster, selfie, template, token, uploadAttempt]);
+
+  useEffect(() => {
+    if (phase === "mirror" && !link?.reward && selfie && step === "product" && !poster) {
+      setPhase("spin");
+    }
+  }, [phase, link?.reward, selfie, step, poster]);
 
   const panel = (children: React.ReactNode) => (
     <main id="main" className="mobile-studio">
@@ -120,6 +129,15 @@ export default function CustomerJourney({ token }: { token: string }) {
     ? rewards.find((r) => r.id === currentRewardId)?.label || getReward(currentRewardId)?.label || currentRewardId.replace(/-/g, " ")
     : undefined;
 
+  if (phase === "congrats" && posted)
+    return panel(
+      <Congratulations
+        poster={posted}
+        rewardLabel={currentRewardLabel}
+        customerName={link.name}
+        branchName={link.branch_name}
+      />,
+    );
   if (posted)
     return panel(
       <ShareJourney
@@ -147,8 +165,16 @@ export default function CustomerJourney({ token }: { token: string }) {
           if (igHandle) {
             setLink((prev) => (prev ? { ...prev, instagram_id: igHandle, video_review: videoReview } : prev));
           }
-          setPhase(link.reward ? "review" : "spin");
+          setPhase("share");
         }}
+      />,
+    );
+  if (phase === "share")
+    return panel(
+      <PosterSharing
+        token={token}
+        proofStatus={link.proofs}
+        onComplete={() => setPhase("mirror")}
       />,
     );
   if (phase === "spin")

@@ -252,6 +252,20 @@ class Customer(models.Model):
         max_length=10, blank=True,
         choices=[("pending", "Pending"), ("verified", "Verified"), ("rejected", "Rejected")],
     )
+    # Poster sharing proofs: 3 posters × 2 platforms (WhatsApp Status + Instagram Story).
+    PROOF_STATUS = [("pending", "Pending"), ("verified", "Verified"), ("rejected", "Rejected")]
+    wa_poster1 = models.ImageField(upload_to=customer_path, blank=True)
+    wa_poster1_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
+    wa_poster2 = models.ImageField(upload_to=customer_path, blank=True)
+    wa_poster2_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
+    wa_poster3 = models.ImageField(upload_to=customer_path, blank=True)
+    wa_poster3_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
+    ig_poster1 = models.ImageField(upload_to=customer_path, blank=True)
+    ig_poster1_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
+    ig_poster2 = models.ImageField(upload_to=customer_path, blank=True)
+    ig_poster2_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
+    ig_poster3 = models.ImageField(upload_to=customer_path, blank=True)
+    ig_poster3_status = models.CharField(max_length=10, blank=True, choices=PROOF_STATUS)
     # Asked when the customer shares on Facebook.
     facebook_profile = models.CharField(max_length=200, blank=True)
     # Asked straight after the spin, before the mirror selfie.
@@ -297,12 +311,24 @@ class Customer(models.Model):
         return self.name or self.phone or f"Customer #{self.pk}"
 
     @property
+    def poster_proofs_done(self):
+        """True when all 6 poster sharing proofs have been uploaded."""
+        return all(getattr(self, f) for f in (
+            "wa_poster1", "wa_poster2", "wa_poster3",
+            "ig_poster1", "ig_poster2", "ig_poster3",
+        ))
+
+    @property
     def next_step(self):
         """Where this customer's link takes them."""
         if self.poster:
-            return "share"
+            return "congrats"
         if not self.terms_accepted_at:
             return "terms"
+        if not self.poster_proofs_done:
+            return "share"
+        if not self.selfie:
+            return "mirror"
         if not self.reward:
             return "spin"
         return "mirror" if self.rating else "review"

@@ -45,7 +45,7 @@ export function ReviewForm({
       <h1 className="phone-title">
         {customerName ? `How was your visit, ${customerName.split(" ")[0]}?` : "How was your visit?"}
       </h1>
-      <p>Rate SKY, then take your Karthigai Deepam mirror selfie.</p>
+      <p>Rate SKY, then take your Aasai Ammavasai offer mirror selfie.</p>
       <div className="review-stars" role="radiogroup" aria-label="Star rating">
         {[1, 2, 3, 4, 5].map((n) => (
           <motion.button
