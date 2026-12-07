@@ -227,19 +227,21 @@ export function renderPoster(
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   ctx.fillStyle = t.bg;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  if (image) ctx.drawImage(image, artwork.x, artwork.y, artwork.w, artwork.h);
-  ctx.save();
-  mirrorPath(ctx, t);
-  ctx.clip();
-  if (video && (!(video instanceof HTMLVideoElement) || video.readyState >= 2))
-    imageIn(ctx, video, t.selfie, undefined, "cover", mirror);
-  else if (selfie) imageIn(ctx, selfie.image, t.selfie, selfie.adjust, "cover");
-  ctx.restore();
-  // Campaign posters use a plain photo window. The mirror overlay is for
-  // artwork with glass and decorative details inside the photo area.
-  const plainPhotoWindow = [DEFAULT_TEMPLATE_ID, "ammavasai", "aasai-ammavasai"].includes(t.id);
-  if (image && !plainPhotoWindow) {
-    ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
+  const hasVideo = video && (!(video instanceof HTMLVideoElement) || video.readyState >= 2);
+  const plainWindow = [DEFAULT_TEMPLATE_ID, "ammavasai", "aasai-ammavasai"].includes(t.id);
+  if (plainWindow) {
+    if (hasVideo) imageIn(ctx, video, t.selfie, undefined, "cover", mirror);
+    else if (selfie) imageIn(ctx, selfie.image, t.selfie, selfie.adjust, "cover");
+    if (image) ctx.drawImage(image, artwork.x, artwork.y, artwork.w, artwork.h);
+  } else {
+    if (image) ctx.drawImage(image, artwork.x, artwork.y, artwork.w, artwork.h);
+    ctx.save();
+    mirrorPath(ctx, t);
+    ctx.clip();
+    if (hasVideo) imageIn(ctx, video, t.selfie, undefined, "cover", mirror);
+    else if (selfie) imageIn(ctx, selfie.image, t.selfie, selfie.adjust, "cover");
+    ctx.restore();
+    if (image) ctx.drawImage(artworkOverlay(t, image, artwork), 0, 0);
   }
   if (products.length) {
     ctx.save();
