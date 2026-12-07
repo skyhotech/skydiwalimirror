@@ -4485,6 +4485,21 @@
             <span class="pill ${r.post_screenshot_status === "verified" ? "" : r.post_screenshot_status === "rejected" ? "off" : "warn"}">${esc(r.post_screenshot_status || "pending")}</span>
             <div class="row" style="margin-top:6px"><button type="button" class="sm primary ver-btn" data-k="instagram" data-ok="1">✓ Verify</button><button type="button" class="sm danger ver-btn" data-k="instagram" data-ok="0">✕ Reject</button></div>
           </div>` : ""}
+          ${(() => {
+            const prefix = wa ? "wa_poster" : ig ? "ig_poster" : "";
+            if (!prefix) return "";
+            const cards = [1,2,3].map(i => {
+              const url = r[prefix + i];
+              const st = r[prefix + i + "_status"];
+              if (!url) return "";
+              return `<div class="card" style="padding:8px;margin-top:4px">
+                <small>${wa ? "WA" : "IG"} Poster ${i} proof</small>
+                <img loading="lazy" class="wa-shot" src="${esc(url)}" data-full="${esc(url)}" alt="${wa ? "WhatsApp" : "Instagram"} Poster ${i} proof">
+                <span class="pill ${st === "verified" ? "" : st === "rejected" ? "off" : "warn"}">${esc(st || "pending")}</span>
+              </div>`;
+            }).join("");
+            return cards;
+          })()}
         </div>
         <div class="acts">
           <button type="button" class="sm primary details">Customer</button>

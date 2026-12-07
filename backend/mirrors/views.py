@@ -1472,7 +1472,10 @@ def sharers(request, platform):
         return Response({"detail": "Unknown platform."}, status=404)
     kinds = [f"share_opened_{platform}", f"shared_{platform}", f"posted_{platform}"]
     if platform == "instagram":
-        kinds += ["follow_opened", "follow_proof_sent", "instagram_proof_sent"]
+        kinds += ["follow_opened", "follow_proof_sent", "instagram_proof_sent",
+                  "ig_poster1_sent", "ig_poster2_sent", "ig_poster3_sent"]
+    elif platform == "whatsapp":
+        kinds += ["wa_poster1_sent", "wa_poster2_sent", "wa_poster3_sent"]
     elif platform == "more":
         kinds += ["more_proof_sent"]
     events = CustomerEvent.objects.filter(kind__in=kinds, customer__isnull=False)
@@ -1514,7 +1517,7 @@ def sharers(request, platform):
         else:
             image, image_status = None, ""
         post_shot = c.instagram_proof if platform == "instagram" else None
-        results.append({
+        row = {
             "customer": c.pk, "name": c.name, "phone": c.phone, "branch": c.branch_name,
             "instagram_id": c.instagram_id, "facebook": c.facebook_profile, "reward": c.reward,
             "shares": r["shares"], "opened": r["opened"], "last": r["last"],
@@ -1524,7 +1527,18 @@ def sharers(request, platform):
             "screenshot_status": image_status,
             "post_screenshot": post_shot.url if post_shot else "",
             "post_screenshot_status": c.instagram_proof_status if platform == "instagram" else "",
-        })
+        }
+        if platform == "whatsapp":
+            for i in range(1, 4):
+                f = getattr(c, f"wa_poster{i}")
+                row[f"wa_poster{i}"] = f.url if f else ""
+                row[f"wa_poster{i}_status"] = getattr(c, f"wa_poster{i}_status") or ""
+        elif platform == "instagram":
+            for i in range(1, 4):
+                f = getattr(c, f"ig_poster{i}")
+                row[f"ig_poster{i}"] = f.url if f else ""
+                row[f"ig_poster{i}_status"] = getattr(c, f"ig_poster{i}_status") or ""
+        results.append(row)
     proved_kinds = [f"posted_{platform}"]
     if platform == "instagram":
         proved_kinds += ["follow_proof_sent", "instagram_proof_sent"]
