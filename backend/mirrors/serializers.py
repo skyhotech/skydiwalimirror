@@ -128,6 +128,7 @@ def _local_images(data):
     image_keys = {
         "artwork", "image", "selfie", "poster", "selfie_thumb", "poster_thumb",
         "invoice_image", "whatsapp_proof", "follow_proof", "instagram_proof", "more_proof",
+        "wa_poster1", "wa_poster2", "wa_poster3", "ig_poster1", "ig_poster2", "ig_poster3",
     }
     return {
         key: urlsplit(value).path if key in image_keys and isinstance(value, str) and "/media/" in value else value

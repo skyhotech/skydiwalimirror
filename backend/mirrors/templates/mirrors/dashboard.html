@@ -1282,6 +1282,8 @@
   .customer-detail-media img { width: 100%; height: 180px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
   .customer-journey { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; max-height: 280px; overflow-y: auto; }
   .customer-journey time { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+  .journey-proof { display: block; width: fit-content; max-width: 100%; margin: 6px 0 4px; }
+  .journey-proof img { display: block; width: 120px; max-width: 100%; height: 100px; object-fit: contain; border-radius: 8px; background: var(--bg); }
 
   /* Analytics Heatmap & Charts */
   .hour-grid {
@@ -3023,7 +3025,12 @@
     hour: "numeric", minute: "2-digit", hour12: true,
   });
 
-  function journeyTrack(events) {
+  const POSTER_PROOFS = {
+    wa_poster1: "WhatsApp Poster 1", wa_poster2: "WhatsApp Poster 2", wa_poster3: "WhatsApp Poster 3",
+    ig_poster1: "Instagram Poster 1", ig_poster2: "Instagram Poster 2", ig_poster3: "Instagram Poster 3",
+  };
+
+  function journeyTrack(events, customer) {
     const entries = [];
     for (const event of [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id)) {
       const date = journeyDate.format(new Date(event.created_at));
@@ -3035,10 +3042,18 @@
       }
     }
     if (!entries.length) return `<p class="hint">No journey events recorded yet.</p>`;
+    // A reupload replaces the stored screenshot. Show it on the latest event.
+    const latestByKind = new Map(entries.map((entry) => [entry.kind, entry]));
     return `<ol class="customer-journey">${entries.map((entry) => {
       const by = entry.detail.by ? ` <small class="hint">(by ${esc(entry.detail.by)})</small>` : "";
       const note = entry.detail.note ? ` — <i>"${esc(entry.detail.note)}"</i>` : "";
-      return `<li><b>${esc(EVENTS[entry.kind] || entry.kind)}${entry.count > 1 ? ` ×${entry.count}` : ""}</b>${by}${note} <time datetime="${esc(entry.timestamp)}">${esc(entry.date)}</time></li>`;
+      const field = entry.kind.endsWith("_sent") ? entry.kind.slice(0, -5) : "";
+      const label = Object.hasOwn(POSTER_PROOFS, field) ? POSTER_PROOFS[field] : "";
+      const url = label && latestByKind.get(entry.kind) === entry ? customer[field] : "";
+      const proof = url ? `<a class="journey-proof" href="${esc(url)}" target="_blank" rel="noopener">
+        <img src="${esc(url)}" alt="Open ${esc(label)} proof screenshot" loading="lazy">
+      </a>` : "";
+      return `<li><b>${esc(label ? label + " proof uploaded" : EVENTS[entry.kind] || entry.kind)}${entry.count > 1 ? ` ×${entry.count}` : ""}</b>${by}${note} <time datetime="${esc(entry.timestamp)}">${esc(entry.date)}</time>${proof}</li>`;
     }).join("")}</ol>`;
   }
 
@@ -3114,12 +3129,7 @@
       ["follow", "Instagram Follow", c.follow_proof, c.follow_proof_status],
       ["instagram", "Instagram Post", c.instagram_proof, c.instagram_proof_status],
       ["more", "Other Share", c.more_proof, c.more_proof_status],
-      ["wa_poster1", "WA Poster 1", c.wa_poster1, c.wa_poster1_status],
-      ["wa_poster2", "WA Poster 2", c.wa_poster2, c.wa_poster2_status],
-      ["wa_poster3", "WA Poster 3", c.wa_poster3, c.wa_poster3_status],
-      ["ig_poster1", "IG Poster 1", c.ig_poster1, c.ig_poster1_status],
-      ["ig_poster2", "IG Poster 2", c.ig_poster2, c.ig_poster2_status],
-      ["ig_poster3", "IG Poster 3", c.ig_poster3, c.ig_poster3_status],
+      ...Object.entries(POSTER_PROOFS).map(([kind, label]) => [kind, label, c[kind], c[kind + "_status"]]),
     ].filter(([, , url]) => url);
 
     const d = document.createElement("dialog");
@@ -3163,7 +3173,7 @@
 
         <section class="card customer-detail-card">
           <h3>Customer Journey Timeline</h3>
-          ${journeyTrack(c.events ?? [])}
+          ${journeyTrack(c.events ?? [], c)}
         </section>
 
         <section class="card customer-detail-card">

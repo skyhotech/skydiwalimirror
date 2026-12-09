@@ -409,18 +409,26 @@ class BranchFlowTests(TestCase):
         customer = Customer.objects.create(session="media-route", spin_token="sample-owner-token")
         customer.poster_thumb.save("thumb.jpg", jpeg("thumb.jpg"))
         customer.whatsapp_proof.save("proof.jpg", jpeg("proof.jpg"))
+        poster_proofs = ("wa_poster1", "wa_poster2", "wa_poster3", "ig_poster1", "ig_poster2", "ig_poster3")
+        proof_fields = [("whatsapp_proof", customer.whatsapp_proof)]
+        for name in poster_proofs:
+            field = getattr(customer, name)
+            field.save(f"{name}.jpg", jpeg(f"{name}.jpg"))
+            proof_fields.append((name, field))
 
-        for field in (customer.poster_thumb, customer.whatsapp_proof):
+        images = [("poster_thumb", customer.poster_thumb), *proof_fields]
+        for _, field in images:
             self.assertEqual(self.client.get(field.url).status_code, 403)
         bearer = {"HTTP_AUTHORIZATION": f"Bearer {customer.spin_token}"}
         response = self.client.get(customer.poster_thumb.url, **bearer)
         self.addCleanup(response.close)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.get(customer.whatsapp_proof.url, **bearer).status_code, 403)
+        for _, field in proof_fields:
+            self.assertEqual(self.client.get(field.url, **bearer).status_code, 403)
 
         self.client.force_login(self.staff)
         detail = self.client.get(f"/api/admin/customers/{customer.pk}/").json()
-        for name, field in (("poster_thumb", customer.poster_thumb), ("whatsapp_proof", customer.whatsapp_proof)):
+        for name, field in images:
             self.assertEqual(detail[name], field.url)
             response = self.client.get(detail[name])
             self.addCleanup(response.close)
